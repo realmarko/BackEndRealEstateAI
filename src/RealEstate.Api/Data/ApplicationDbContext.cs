@@ -33,6 +33,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<SaleProcessDocument> SaleProcessDocuments => Set<SaleProcessDocument>();
     public DbSet<SaleProcessTask> SaleProcessTasks => Set<SaleProcessTask>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<Lead> Leads => Set<Lead>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

@@ -70,6 +70,9 @@ builder.Services.AddScoped<IFactSheetBuilderService, FactSheetBuilderService>();
 // should ever wait long on or fail over.
 builder.Services.AddHttpClient("FactSheetPhotos", client => client.Timeout = TimeSpan.FromSeconds(5));
 
+// ---- Leads (anonymous "sell your land" submissions — see LeadsController) ----
+builder.Services.Configure<LeadsOptions>(builder.Configuration.GetSection("Leads"));
+
 // ---- Frontend (for building links back into the app from server-sent emails) ----
 builder.Services.Configure<FrontendOptions>(builder.Configuration.GetSection("Frontend"));
 

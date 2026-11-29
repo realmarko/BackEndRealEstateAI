@@ -1264,6 +1264,54 @@ namespace RealEstate.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.Lead", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("AskingPrice")
+                        .HasColumnType("numeric")
+                        .HasColumnName("asking_price");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("location");
+
+                    b.Property<decimal?>("LotSizeSqm")
+                        .HasColumnType("numeric")
+                        .HasColumnName("lot_size_sqm");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("phone");
+
+                    b.HasKey("Id")
+                        .HasName("pk_leads");
+
+                    b.ToTable("leads", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.Listing", b =>
                 {
                     b.Property<Guid>("Id")
