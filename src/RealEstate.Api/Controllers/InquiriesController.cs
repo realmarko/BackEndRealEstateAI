@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using RealEstate.Api.Data;
 using RealEstate.Api.Extensions;
@@ -30,9 +31,11 @@ public class InquiriesController : ControllerBase
         _logger = logger;
     }
 
-    // Must be signed in to send an inquiry — the sender's account is what lets a listing owner
-    // trust who's asking and lets the sender find their own sent messages later.
-    [Authorize]
+    // Anonymous, rate-limited — same "contact without an account" pattern as ListingsController.
+    // ContactOwner/LeadsController/etc. TryGetUserId() still links the inquiry to the sender's
+    // account when they happen to be signed in (so it shows up in their own sent messages), but
+    // SenderName/Email/Phone from the form are what the listing's agent actually sees either way.
+    [EnableRateLimiting("contact")]
     [HttpPost]
     public async Task<IActionResult> Create(InquiryCreateDto dto)
     {
@@ -47,7 +50,7 @@ public class InquiriesController : ControllerBase
         _db.Inquiries.Add(new Inquiry
         {
             ListingId = dto.ListingId,
-            SenderId = User.GetUserId(),
+            SenderId = User.TryGetUserId(),
             SenderName = dto.SenderName,
             SenderEmail = dto.SenderEmail,
             SenderPhone = dto.SenderPhone,
