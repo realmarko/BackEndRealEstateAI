@@ -402,6 +402,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("max_lot_size_sqm");
 
+                    b.Property<double?>("MinBuildingHeightMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("min_building_height_meters");
+
                     b.Property<double?>("MinCusRatio")
                         .HasColumnType("double precision")
                         .HasColumnName("min_cus_ratio");
@@ -413,6 +417,10 @@ namespace RealEstate.Api.Migrations
                     b.Property<double>("MinLotSizeSqm")
                         .HasColumnType("double precision")
                         .HasColumnName("min_lot_size_sqm");
+
+                    b.Property<int?>("MinParkingSpaces")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_parking_spaces");
 
                     b.Property<int?>("MinPopulationInRadius")
                         .HasColumnType("integer")
@@ -439,6 +447,10 @@ namespace RealEstate.Api.Migrations
                     b.Property<bool>("PrefersPrimaryRoadAccess")
                         .HasColumnType("boolean")
                         .HasColumnName("prefers_primary_road_access");
+
+                    b.Property<bool?>("RequiresRegularShape")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_regular_shape");
 
                     b.HasKey("Id")
                         .HasName("pk_business_type_criteria");

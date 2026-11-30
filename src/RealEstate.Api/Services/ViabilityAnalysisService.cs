@@ -31,7 +31,13 @@ public record ViabilityLotContext(
     double? CusCoefficient,
     // How many streets the lot fronts on — a corner lot is the common case (2), but a through-lot
     // spanning a whole block can front on more. Used for the "Frentes múltiples" bonus check.
-    int? StreetFrontageCount);
+    int? StreetFrontageCount,
+    // Zoning-allowed maximum building height for this lot's land-use category — the closest real
+    // signal to "can a building this tall go here" we have (there's no as-built structure-height
+    // field on Listing). Used against BusinessTypeCriteria.MinBuildingHeightMeters.
+    double? MaxHeightMeters,
+    int? ParkingSpaces,
+    LotShapeType? LotShape);
 
 public interface IViabilityAnalysisService
 {
@@ -219,7 +225,20 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         ("escuela", "Escuela", 1000),
         ("centro comercial", "Centro comercial", 1500),
         ("hospital", "Hospital", 1500),
-        ("gasolinera", "Gasolinera", 1500)
+        ("gasolinera", "Gasolinera", 1500),
+        ("iglesia", "Templo", 1000),
+        // Grouped under one shared category (not six) — these are all small, walkable neighborhood
+        // generators a giro like Tiendas 3B cares about collectively ("centros de colonia"), not
+        // individually; MaxTrafficGeneratorsPerCategory below already caps how many of them show on
+        // the map regardless of how many of these six searches happen to turn up a match. A smaller
+        // radius than the anchors above since this is specifically about the lot's immediate
+        // walkable vicinity, not a zone-wide amenity.
+        ("mercado", "Comercio de barrio", 600),
+        ("panadería", "Comercio de barrio", 600),
+        ("carnicería", "Comercio de barrio", 600),
+        ("verdulería", "Comercio de barrio", 600),
+        ("tortillería", "Comercio de barrio", 600),
+        ("estética", "Comercio de barrio", 600)
     };
     // Per category, not a flat overall cap — otherwise an area with several nearby schools and
     // no mall/hospital in range would show 5 schools and nothing else, which reads as "we only
@@ -234,6 +253,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             try
             {
                 var establishments = await _denueService.ListNearbyAsync(s.SearchTerm, lat, lng, s.RadiusMeters, cancellationToken);
+                // Not capped here: several search terms can share one Category (e.g. "Comercio de
+                // barrio" — mercado/panadería/carnicería/...), so the per-category cap has to apply
+                // once, after every term's results are combined below — not per search term, which
+                // would let a shared category show up to MaxTrafficGeneratorsPerCategory × however
+                // many terms map to it.
                 var generators = establishments
                     .Select(e => new TrafficGeneratorDto
                     {
@@ -242,9 +266,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                         Category = s.Category,
                         Lat = e.Lat,
                         Lng = e.Lng
-                    })
-                    .OrderBy(g => g.DistanceMeters)
-                    .Take(MaxTrafficGeneratorsPerCategory);
+                    });
                 return (Generators: generators, Error: (Exception?)null, Section: $"ViabilityAnalysis.TrafficGenerators.{s.Category}");
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
@@ -256,7 +278,15 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
         var denueResults = await Task.WhenAll(searches);
         var (transit, transitFailure) = await FindTransitGeneratorsAsync(lat, lng, cancellationToken);
-        var combined = denueResults.SelectMany(r => r.Generators).Concat(transit).OrderBy(g => g.DistanceMeters).ToList();
+        // The one place the per-category cap is actually applied — after every DENUE search term
+        // and the transit search are combined, so a category fed by several search terms (see
+        // TrafficGeneratorSearches's "Comercio de barrio" group) is capped the same as one fed by
+        // a single term.
+        var combined = denueResults.SelectMany(r => r.Generators).Concat(transit)
+            .GroupBy(g => g.Category)
+            .SelectMany(g => g.OrderBy(x => x.DistanceMeters).Take(MaxTrafficGeneratorsPerCategory))
+            .OrderBy(g => g.DistanceMeters)
+            .ToList();
 
         var failures = denueResults
             .Where(r => r.Error is not null)
@@ -286,8 +316,6 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     Lat = t.Lat,
                     Lng = t.Lng
                 })
-                .GroupBy(t => t.Category)
-                .SelectMany(g => g.OrderBy(t => t.DistanceMeters).Take(MaxTrafficGeneratorsPerCategory))
                 .ToList();
             return (generators, null);
         }
@@ -454,6 +482,89 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     Label = "Capacidad de construcción (CUS)",
                     Passed = null,
                     Detail = "No se pudo evaluar: el predio no tiene registrado su CUS (coeficiente de utilización de suelo), necesario para estimar cuántos m² de construcción permite."
+                });
+            }
+        }
+
+        // Zoning-allowed height — only scored for criteria with a stated minimum (e.g. CEDIS
+        // Tiendas 3B needs 9 m clear height); most of the catalog has no opinion on this, same
+        // "not applicable" vs. "missing data" split as CUS/corner-lot above.
+        if (criterion.MinBuildingHeightMeters is { } minHeight)
+        {
+            if (lot.MaxHeightMeters is { } maxHeight)
+            {
+                var passed = maxHeight >= minHeight;
+                checks.Add(new ViabilityCheckDto
+                {
+                    Label = "Altura permitida",
+                    Passed = passed,
+                    Detail = $"Uso de suelo permite construir hasta {maxHeight:0.#} m ({(passed ? "cumple" : "no cumple")} el mínimo de {minHeight:0.#} m que requiere este giro)."
+                });
+            }
+            else
+            {
+                checks.Add(new ViabilityCheckDto
+                {
+                    Label = "Altura permitida",
+                    Passed = null,
+                    Detail = "No se pudo evaluar: el predio no tiene registrada la altura máxima de construcción que permite su uso de suelo."
+                });
+            }
+        }
+
+        // Only scored for criteria with a stated minimum — a missing/low parking count is an
+        // ordinary failed check (not a disqualifier like frontage/lot size), since this is rarely
+        // filled in yet for raw land and most commercial giros can add parking during build-out.
+        if (criterion.MinParkingSpaces is { } minParking)
+        {
+            if (lot.ParkingSpaces is { } parkingSpaces)
+            {
+                var passed = parkingSpaces >= minParking;
+                checks.Add(new ViabilityCheckDto
+                {
+                    Label = "Estacionamiento",
+                    Passed = passed,
+                    Detail = $"{parkingSpaces} cajones registrados ({(passed ? "cumple" : "no cumple")} el mínimo de {minParking} para este giro)."
+                });
+            }
+            else
+            {
+                checks.Add(new ViabilityCheckDto
+                {
+                    Label = "Estacionamiento",
+                    Passed = null,
+                    Detail = "No se pudo evaluar: el predio no tiene registrado su número de cajones de estacionamiento."
+                });
+            }
+        }
+
+        // Shape preference, same null/true/false "not applicable vs. unevaluated" split as
+        // PrefersCornerLot below — no giro in this catalog sets this to false (none actively
+        // prefers an irregular lot) today, but the field stays nullable (and the Detail text
+        // branches on requiresRegular, not just isRegular) so a future admin edit setting it to
+        // false via the PUT endpoint reads correctly instead of claiming the opposite preference.
+        if (criterion.RequiresRegularShape is { } requiresRegular)
+        {
+            if (lot.LotShape is { } shape)
+            {
+                var isRegular = shape == LotShapeType.Regular;
+                var passed = requiresRegular == isRegular;
+                checks.Add(new ViabilityCheckDto
+                {
+                    Label = "Forma del terreno",
+                    Passed = passed,
+                    Detail = requiresRegular
+                        ? (isRegular ? "Forma regular (rectangular/cuadrada), como se prefiere para este giro." : "Forma irregular; este giro suele requerir una forma regular (rectangular/cuadrada).")
+                        : (isRegular ? "Forma regular; este giro suele preferir una forma irregular." : "Forma irregular, como se prefiere para este giro.")
+                });
+            }
+            else
+            {
+                checks.Add(new ViabilityCheckDto
+                {
+                    Label = "Forma del terreno",
+                    Passed = null,
+                    Detail = "No se pudo evaluar: no se reportó la forma del terreno."
                 });
             }
         }

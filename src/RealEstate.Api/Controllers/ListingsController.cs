@@ -885,7 +885,10 @@ public class ListingsController : ControllerBase
         HasWaterDebt: listing.HasWaterDebt,
         PrimaryVialidadType: listing.PrimaryVialidadType,
         CusCoefficient: (double?)listing.CusCoefficient,
-        StreetFrontageCount: listing.StreetFrontageCount);
+        StreetFrontageCount: listing.StreetFrontageCount,
+        MaxHeightMeters: (double?)listing.MaxHeightMeters,
+        ParkingSpaces: listing.ParkingSpaces,
+        LotShape: listing.LotShape);
 
     // Mirrors the interactive viability-report page's own marker color scheme
     // (viability-report-page.component.ts's CATEGORY_MARKER_COLORS) so the PDF's static map and

@@ -60,6 +60,9 @@ public class BusinessTypeCriteriaController : ControllerBase
         criterion.MinCusRatio = dto.MinCusRatio;
         criterion.BenefitsFromNearbyResidentialGrowth = dto.BenefitsFromNearbyResidentialGrowth;
         criterion.AcceptableLandUseCategories = dto.AcceptableLandUseCategories;
+        criterion.MinBuildingHeightMeters = dto.MinBuildingHeightMeters;
+        criterion.MinParkingSpaces = dto.MinParkingSpaces;
+        criterion.RequiresRegularShape = dto.RequiresRegularShape;
         criterion.Notes = dto.Notes;
 
         await _db.SaveChangesAsync();
@@ -85,6 +88,9 @@ public class BusinessTypeCriteriaController : ControllerBase
         MinCusRatio = c.MinCusRatio,
         BenefitsFromNearbyResidentialGrowth = c.BenefitsFromNearbyResidentialGrowth,
         AcceptableLandUseCategories = c.AcceptableLandUseCategories,
+        MinBuildingHeightMeters = c.MinBuildingHeightMeters,
+        MinParkingSpaces = c.MinParkingSpaces,
+        RequiresRegularShape = c.RequiresRegularShape,
         Notes = c.Notes
     };
 }

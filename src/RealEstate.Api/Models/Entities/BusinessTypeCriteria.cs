@@ -86,5 +86,25 @@ public class BusinessTypeCriteria
     // own Notes for why).
     public bool BenefitsFromNearbyResidentialGrowth { get; set; }
 
+    // null = no minimum (most of the catalog — a single-story storefront doesn't care how tall
+    // zoning allows building). Checked against the LOT's own MaxHeightMeters (the zoning-allowed
+    // maximum for that land-use category), not an as-built structure height — there's no "current
+    // building height" field anywhere in Listing, but whether the zoning permits building tall
+    // enough is the real constraint for a giro like CEDIS Tiendas 3B (needs a 9 m clear height).
+    public double? MinBuildingHeightMeters { get; set; }
+
+    // null = no stated minimum. Checked against Listing.ParkingSpaces. Unlike MinLotSizeSqm/
+    // MinFrontageMeters, a missing/too-low value here is an ordinary failed check, not a
+    // disqualifier — a listing's parking count is rarely filled in yet for raw land, and most
+    // commercial giros could still add parking during build-out.
+    public int? MinParkingSpaces { get; set; }
+
+    // null = no preference; true = needs a regular (rectangular/square) lot, same as
+    // PrefersCornerLot's null/true/false shape. Checked against Listing.LotShape. No giro in this
+    // catalog actively prefers an irregular lot, so false is never used here, but the type stays
+    // a nullable bool (not a plain bool) for the same "not applicable vs. unevaluated" reasoning
+    // as every other optional preference on this entity.
+    public bool? RequiresRegularShape { get; set; }
+
     public string Notes { get; set; } = string.Empty;
 }

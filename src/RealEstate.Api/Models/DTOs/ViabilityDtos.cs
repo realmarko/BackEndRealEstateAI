@@ -17,6 +17,9 @@ public class BusinessTypeCriteriaDto
     public double? MinCusRatio { get; set; }
     public bool BenefitsFromNearbyResidentialGrowth { get; set; }
     public string AcceptableLandUseCategories { get; set; } = string.Empty;
+    public double? MinBuildingHeightMeters { get; set; }
+    public int? MinParkingSpaces { get; set; }
+    public bool? RequiresRegularShape { get; set; }
     public string Notes { get; set; } = string.Empty;
 }
 
@@ -39,6 +42,9 @@ public class BusinessTypeCriteriaUpdateDto
     public double? MinCusRatio { get; set; }
     public bool BenefitsFromNearbyResidentialGrowth { get; set; }
     public string AcceptableLandUseCategories { get; set; } = string.Empty;
+    public double? MinBuildingHeightMeters { get; set; }
+    public int? MinParkingSpaces { get; set; }
+    public bool? RequiresRegularShape { get; set; }
     public string Notes { get; set; } = string.Empty;
 }
 
