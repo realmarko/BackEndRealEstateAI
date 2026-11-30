@@ -4,6 +4,9 @@ namespace RealEstate.Api.Models.Entities;
 // page (LeadsController.CreateSellerLead) — unlike Inquiry, there's no existing Listing/Owner
 // record to attach this to, so it's persisted on its own (the admin notification email can fail
 // silently without losing the submission, same reasoning as Inquiry.IsOwnerContactNotification).
+// Also this business's own CRM record from that point on — see Status/InternalNotes/DiscardReason
+// below, tracking the lead through the seller funnel described in the business plan (contacto ->
+// ficha completa -> cumple mínimos -> exclusiva -> dossier -> cierre).
 public class Lead
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -22,4 +25,19 @@ public class Lead
     public decimal? AskingPrice { get; set; }
 
     public string? Notes { get; set; }
+
+    // CRM tracking added on top of the original anonymous submission above — Status/InternalNotes/
+    // DiscardReason are admin-only (LeadsController's own Admin-gated endpoints), never writable
+    // from the public sell-land form. UpdatedAt only reflects a status/notes edit, not the
+    // original submission (CreatedAt already covers that).
+    public LeadStatus Status { get; set; } = LeadStatus.Nuevo;
+    // The admin's own working notes (call attempts, dates, what was agreed) — kept separate from
+    // the submitter's own free-text Notes above so an edit here never overwrites what the owner
+    // actually wrote when they submitted the form.
+    public string? InternalNotes { get; set; }
+    // Only meaningful once Status is Descartado — free text (ejidal, sin esquina, precio fuera de
+    // rango, ...) rather than a closed catalog, since the real reasons this business rejects a
+    // lead haven't been validated yet (see the business plan's own "hipótesis a validar").
+    public string? DiscardReason { get; set; }
+    public DateTime? UpdatedAt { get; set; }
 }

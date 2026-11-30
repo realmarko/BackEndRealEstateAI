@@ -82,6 +82,27 @@ public enum ErrorSeverity
     Critical = 2
 }
 
+// The seller-lead funnel from the business plan's own "Embudo de referencia" (contactos ->
+// fichas completas -> cumple mínimos -> exclusivas -> dossiers -> cierres) — tracked on Lead
+// itself (see its own doc comment) rather than a separate pipeline table, since this is a single
+// linear status per lead, not a multi-step process with per-stage documents like PipelineStage.
+// Serialized as its member name (not the usual raw int every other enum in this codebase uses,
+// e.g. PropertyType via PROPERTY_TYPE_TO_NUMBER on the frontend) — this one has no dedicated
+// number<->label mapping table on the frontend, and the CRM list/filter needs a readable value
+// either way, so the wire format itself carries the name instead of a second lookup table.
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum LeadStatus
+{
+    Nuevo = 0,
+    Contactado = 1,
+    FichaCompleta = 2,
+    CumpleMinimos = 3,
+    ExclusivaFirmada = 4,
+    DossierEnviado = 5,
+    Cerrado = 6,
+    Descartado = 7
+}
+
 // A proxy for AGEB-level socioeconomic status, estimated from public INEGI Census 2020
 // indicators (schooling, home internet/car/computer ownership, crowding) via percentile
 // ranking within the imported AGEBs. NOT the AMAI NSE classification (A/B/C+/C/D+/D/E) that

@@ -1,6 +1,8 @@
 using System.Net.Mail;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using RealEstate.Api.Data;
 using RealEstate.Api.Models.DTOs;
@@ -80,6 +82,88 @@ public class LeadsController : ControllerBase
         }
 
         return NoContent();
+    }
+
+    // GET /api/leads?status=&page=&pageSize= — the CRM list behind /admin/captacion-terrenos.
+    // Oldest-status-first ordering would bury new submissions, so newest-first (CreatedAt desc)
+    // regardless of filter — this is a single-operator funnel today, not a shared queue where
+    // "oldest untouched" order would matter.
+    [HttpGet]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<PagedResult<LeadDto>>> List(
+        [FromQuery] LeadStatus? status,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var query = _db.Leads.AsNoTracking().AsQueryable();
+        if (status.HasValue) query = query.Where(l => l.Status == status.Value);
+
+        var totalCount = await query.CountAsync();
+
+        var safePage = Math.Max(page, 1);
+        var safePageSize = Math.Clamp(pageSize, 1, 100);
+
+        var items = await query
+            .OrderByDescending(l => l.CreatedAt)
+            .Skip((safePage - 1) * safePageSize)
+            .Take(safePageSize)
+            .Select(l => new LeadDto
+            {
+                Id = l.Id,
+                CreatedAt = l.CreatedAt,
+                Name = l.Name,
+                Phone = l.Phone,
+                Email = l.Email,
+                Location = l.Location,
+                LotSizeSqm = l.LotSizeSqm,
+                AskingPrice = l.AskingPrice,
+                Notes = l.Notes,
+                Status = l.Status,
+                InternalNotes = l.InternalNotes,
+                DiscardReason = l.DiscardReason,
+                UpdatedAt = l.UpdatedAt
+            })
+            .ToListAsync();
+
+        return Ok(new PagedResult<LeadDto> { Items = items, Page = safePage, PageSize = safePageSize, TotalCount = totalCount });
+    }
+
+    // PATCH /api/leads/{id} — the CRM detail panel's save button sends the lead's whole editable
+    // state every time (status, internal notes, discard reason), not a partial patch — simpler
+    // than null-means-unchanged semantics for a form with exactly one save action.
+    [HttpPatch("{id:guid}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<LeadDto>> Update(Guid id, LeadUpdateDto dto)
+    {
+        var lead = await _db.Leads.FirstOrDefaultAsync(l => l.Id == id);
+        if (lead is null) return NotFound();
+
+        if (dto.Status.HasValue) lead.Status = dto.Status.Value;
+        lead.InternalNotes = string.IsNullOrWhiteSpace(dto.InternalNotes) ? null : dto.InternalNotes.Trim();
+        // Only meaningful once discarded, but not force-cleared on a non-Descartado status here —
+        // the admin may flip back and forth while deciding, and the reason they already typed
+        // shouldn't vanish just because they haven't saved the final status yet.
+        lead.DiscardReason = string.IsNullOrWhiteSpace(dto.DiscardReason) ? null : dto.DiscardReason.Trim();
+        lead.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new LeadDto
+        {
+            Id = lead.Id,
+            CreatedAt = lead.CreatedAt,
+            Name = lead.Name,
+            Phone = lead.Phone,
+            Email = lead.Email,
+            Location = lead.Location,
+            LotSizeSqm = lead.LotSizeSqm,
+            AskingPrice = lead.AskingPrice,
+            Notes = lead.Notes,
+            Status = lead.Status,
+            InternalNotes = lead.InternalNotes,
+            DiscardReason = lead.DiscardReason,
+            UpdatedAt = lead.UpdatedAt
+        });
     }
 
     private static string StripControlCharacters(string value) =>
