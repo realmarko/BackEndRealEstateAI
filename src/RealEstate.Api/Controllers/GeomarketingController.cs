@@ -179,6 +179,99 @@ public class GeomarketingController : ControllerBase
         }
     }
 
+    // Fixed radius for the DENUE "todos" call below — NOT scaled to the drawn shape's size.
+    // Empirically, INEGI's own "todos" (every business, not one category) condition reliably times
+    // out past roughly this radius (confirmed live: 500m succeeded with a real count, 1000m+ it
+    // failed every time) — unlike a single-category search (farmacia, oxxo, ...), which stays fast
+    // at radii in the thousands of meters because far fewer establishments match. So this counts
+    // businesses only in a small circle at the drawn shape's centroid, never across the whole
+    // (possibly much larger) drawn area — the frontend's own copy must say so explicitly, so a
+    // visitor who draws a big area never reads BusinessCount as covering all of it.
+    private const int AreaDemographicsBusinessRadiusMeters = 450;
+
+    // POST /api/geomarketing/area-demographics — the freehand-drawn shape's population and
+    // business-count counterpart to ListingsController's CMA endpoint (same request shape: the
+    // drawn polygon's points), for the map's "Datos demográficos" button on that same result
+    // badge. Population comes from our own AGEB table and covers the whole drawn shape (an exact
+    // polygon query); the business count comes from a live DENUE "todos" call at the shape's
+    // centroid only, within AreaDemographicsBusinessRadiusMeters — see that constant's comment for
+    // why it can't scale to the drawn shape's own size the way the population figure does.
+    [HttpPost("area-demographics")]
+    [EnableRateLimiting("geomarketing")]
+    public async Task<ActionResult<AreaDemographicsDto>> AreaDemographics(AreaDemographicsRequestDto dto, CancellationToken cancellationToken)
+    {
+        if (dto.Points.Count < 3)
+            return BadRequest(new { message = "At least 3 points are required to define an area." });
+        if (dto.Points.Count > 500)
+            return BadRequest(new { message = "Area has too many points (max 500)." });
+
+        foreach (var point in dto.Points)
+        {
+            var latLngError = GeoValidation.ValidateLatLng(point.Lat, point.Lng);
+            if (latLngError is not null) return BadRequest(new { message = latLngError });
+        }
+
+        Polygon area;
+        try
+        {
+            area = GeoFactory.CreatePolygon(dto.Points.Select(p => (p.Lat, p.Lng)).ToList());
+        }
+        catch (ArgumentException)
+        {
+            return BadRequest(new { message = "The drawn area isn't a valid shape — try redrawing it." });
+        }
+
+        // Same self-intersection repair as ListingsController.Cma — a real mouse-drawn freehand
+        // shape very commonly has a minor wobble that trips GEOS's strict validity rules.
+        Geometry repairedArea = area;
+        if (!area.IsValid)
+        {
+            repairedArea = area.Buffer(0);
+            if (repairedArea.IsEmpty || !repairedArea.IsValid)
+                return BadRequest(new { message = "The drawn area isn't a valid shape — try redrawing it." });
+        }
+
+        try
+        {
+            var agebs = await _db.AgebPopulations.AsNoTracking()
+                .Where(a => a.Boundary.Intersects(repairedArea))
+                .ToListAsync(cancellationToken);
+
+            var areaSqM = GeoFactory.ApproxAreaSqM(repairedArea);
+            var centroid = repairedArea.Centroid;
+
+            int? businessCount;
+            try
+            {
+                businessCount = await _denueService.CountNearbyAsync("todos", centroid.Y, centroid.X, AreaDemographicsBusinessRadiusMeters, cancellationToken);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                // Same reasoning as BusinessDensity above: expected until a real DENUE token
+                // replaces the placeholder, or whenever INEGI itself is unreachable — the
+                // population half of this response is still useful on its own, so this degrades
+                // to a null count instead of failing the whole request.
+                _logger.LogWarning(ex, "DENUE 'todos' lookup failed for area-demographics at centroid {Lat},{Lng}", centroid.Y, centroid.X);
+                businessCount = null;
+            }
+
+            return Ok(new AreaDemographicsDto
+            {
+                EstimatedPopulation = agebs.Count > 0 ? agebs.Sum(a => a.Population) : null,
+                AgebCount = agebs.Count,
+                CensusYear = agebs.Count > 0 ? agebs[0].CensusYear : null,
+                BusinessCount = businessCount,
+                BusinessRadiusMeters = AreaDemographicsBusinessRadiusMeters,
+                AreaSqKm = areaSqM / 1_000_000.0
+            });
+        }
+        catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
+        {
+            _logger.LogError(ex, "Area-demographics lookup failed");
+            return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Could not load area demographics right now." });
+        }
+    }
+
     // GET /api/geomarketing/municipalities — small, static-ish list (217 rows for Puebla today),
     // meant for a client-side dropdown/autocomplete — the frontend fetches this once and caches
     // it, so no pagination.

@@ -83,3 +83,34 @@ public class PopulationDensityDto
     public double? SocioeconomicScore { get; set; }
     public string? EstimatedSocioeconomicLevel { get; set; }
 }
+
+// Request for AreaDemographics — the same freehand-drawn shape the CMA endpoint takes (see
+// CmaRequestDto), reusing LatLngPointDto rather than duplicating an identical point type.
+public class AreaDemographicsRequestDto
+{
+    public List<LatLngPointDto> Points { get; set; } = new();
+}
+
+public class AreaDemographicsDto
+{
+    // Sum of Population for every AGEB that at least touches the drawn shape (Intersects, not
+    // Contains) — an AGEB straddling the shape's edge counts in full, so this reads as an upper
+    // bound on the area actually drawn, not an exact figure. Null when no imported AGEB touches
+    // the shape at all (outside Puebla/Tlaxcala/Querétaro coverage today) — distinct from a
+    // genuine 0, which would wrongly read as "an empty area" instead of "no data here".
+    public int? EstimatedPopulation { get; set; }
+    // How many AGEBs EstimatedPopulation was summed from — shown alongside it so the "suma de
+    // zonas censales que tocan el área" caveat has a concrete number, not just prose.
+    public int AgebCount { get; set; }
+    public int? CensusYear { get; set; }
+
+    // INEGI DENUE's own total business count ("todos" — every registered economic unit, not one
+    // category) within BusinessRadiusMeters of the drawn shape's centroid — NOT the whole drawn
+    // shape (see GeomarketingController.AreaDemographicsBusinessRadiusMeters's own comment for
+    // why "todos" can't reliably scale to an arbitrary area the way EstimatedPopulation does).
+    // Null means the live DENUE lookup itself failed (distinct from a genuine 0).
+    public int? BusinessCount { get; set; }
+    public int BusinessRadiusMeters { get; set; }
+
+    public double AreaSqKm { get; set; }
+}

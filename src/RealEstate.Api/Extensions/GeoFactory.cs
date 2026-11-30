@@ -75,5 +75,23 @@ public static class GeoFactory
         return (latDelta, lngDelta);
     }
 
+    // Approximate planar area in m² for a small polygon (a map-drawn shape, never more than a
+    // few km across) — NetTopologySuite's own Polygon.Area is in square DEGREES (these geometries
+    // are plain SRID 4326, not geography), so it isn't usable directly for a human-facing number
+    // or a DENUE search radius. Same flat-earth approximation as ApproxDegreeDelta above (111,000 m
+    // per degree of latitude, scaled by cos(lat) for longitude), evaluated at the polygon's own
+    // centroid — fine at this scale, same trade-off this app already accepts for the other
+    // estimates built on top of it (SocioeconomicScore, population-density's AGEB lookup).
+    // Takes the general Geometry base (not just Polygon) because the caller may be passing a
+    // repaired shape — GeomarketingController.AreaDemographics' own Buffer(0) repair, same as
+    // ListingsController.Cma's, can turn a self-crossing Polygon into a MultiPolygon.
+    public static double ApproxAreaSqM(Geometry geometry)
+    {
+        const double metersPerDegreeLat = 111_000.0;
+        var centroidLat = geometry.Centroid.Y;
+        var metersPerDegreeLng = metersPerDegreeLat * Math.Cos(DegreesToRadians(centroidLat));
+        return geometry.Area * metersPerDegreeLat * metersPerDegreeLng;
+    }
+
     private static double DegreesToRadians(double degrees) => degrees * Math.PI / 180.0;
 }
