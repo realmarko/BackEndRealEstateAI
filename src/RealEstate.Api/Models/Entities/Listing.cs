@@ -190,4 +190,5 @@ public class Listing
     public ICollection<Favorite> Favorites { get; set; } = new List<Favorite>();
     public ICollection<Inquiry> Inquiries { get; set; } = new List<Inquiry>();
     public ICollection<ListingPriceHistory> PriceHistory { get; set; } = new List<ListingPriceHistory>();
+    public ICollection<ListingViabilityMatch> ViabilityMatches { get; set; } = new List<ListingViabilityMatch>();
 }

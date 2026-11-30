@@ -1828,6 +1828,46 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("listing_price_histories", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.ListingViabilityMatch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BusinessTypeKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("business_type_key");
+
+                    b.Property<DateTime>("ComputedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("computed_at");
+
+                    b.Property<Guid>("ListingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("listing_id");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer")
+                        .HasColumnName("score");
+
+                    b.HasKey("Id")
+                        .HasName("pk_listing_viability_matches");
+
+                    b.HasIndex("BusinessTypeKey")
+                        .HasDatabaseName("ix_listing_viability_matches_business_type_key");
+
+                    b.HasIndex("ListingId", "BusinessTypeKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_listing_viability_matches_listing_id_business_type_key");
+
+                    b.ToTable("listing_viability_matches", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.MexicanState", b =>
                 {
                     b.Property<string>("Code")
@@ -2722,6 +2762,18 @@ namespace RealEstate.Api.Migrations
                     b.Navigation("Listing");
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.ListingViabilityMatch", b =>
+                {
+                    b.HasOne("RealEstate.Api.Models.Entities.Listing", "Listing")
+                        .WithMany("ViabilityMatches")
+                        .HasForeignKey("ListingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_listing_viability_matches_listings_listing_id");
+
+                    b.Navigation("Listing");
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.PipelineStageDocumentTemplate", b =>
                 {
                     b.HasOne("RealEstate.Api.Models.Entities.PipelineStage", "Stage")
@@ -2847,6 +2899,8 @@ namespace RealEstate.Api.Migrations
                     b.Navigation("Inquiries");
 
                     b.Navigation("PriceHistory");
+
+                    b.Navigation("ViabilityMatches");
                 });
 
             modelBuilder.Entity("RealEstate.Api.Models.Entities.PipelineStage", b =>

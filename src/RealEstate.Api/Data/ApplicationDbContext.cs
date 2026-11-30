@@ -15,6 +15,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<Favorite> Favorites => Set<Favorite>();
     public DbSet<Inquiry> Inquiries => Set<Inquiry>();
     public DbSet<ListingPriceHistory> ListingPriceHistories => Set<ListingPriceHistory>();
+    public DbSet<ListingViabilityMatch> ListingViabilityMatches => Set<ListingViabilityMatch>();
     public DbSet<SavedSearch> SavedSearches => Set<SavedSearch>();
     public DbSet<AgebPopulation> AgebPopulations => Set<AgebPopulation>();
     public DbSet<MunicipalBoundary> MunicipalBoundaries => Set<MunicipalBoundary>();
@@ -238,6 +239,17 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             entity.Property(h => h.Price).HasColumnType("numeric(14,2)");
             entity.Property(h => h.Currency).HasMaxLength(3).IsRequired().HasDefaultValue("MXN");
             entity.HasIndex(h => new { h.ListingId, h.RecordedAt });
+        });
+
+        builder.Entity<ListingViabilityMatch>(entity =>
+        {
+            entity.Property(m => m.BusinessTypeKey).HasMaxLength(50).IsRequired();
+            // One row per (listing, giro) — recomputing on edit upserts into this instead of ever
+            // accumulating duplicate rows for the same pair.
+            entity.HasIndex(m => new { m.ListingId, m.BusinessTypeKey }).IsUnique();
+            // Backs the map/list filter ("terrenos viables para Tiendas 3B") — a straight lookup
+            // by key, Score needs no index of its own since every stored row is already >= 80.
+            entity.HasIndex(m => m.BusinessTypeKey);
         });
 
         builder.Entity<Favorite>(entity =>

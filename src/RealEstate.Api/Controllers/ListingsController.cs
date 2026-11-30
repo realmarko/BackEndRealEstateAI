@@ -145,6 +145,7 @@ public class ListingsController : ControllerBase
             .Include(l => l.Images)
             .Include(l => l.Owner)
             .Include(l => l.Address)
+            .Include(l => l.ViabilityMatches)
             // Active only: a Removed listing is soft-deleted, and a SoldOrRented one has its own
             // "Marcar como vendida/rentada" flow (UpdateStatus below) specifically so it drops out
             // of public search/map results — only the owner's own "mine" list still shows it.
@@ -168,6 +169,9 @@ public class ListingsController : ControllerBase
 
         if (q.BrokerageId.HasValue)
             query = query.Where(l => l.BrokerageId == q.BrokerageId);
+
+        if (!string.IsNullOrWhiteSpace(q.ViableForBusinessType))
+            query = query.Where(l => l.ViabilityMatches.Any(m => m.BusinessTypeKey == q.ViableForBusinessType));
 
         // Google Maps viewport bounding box filter (pan/zoom search)
         if (q.SwLat.HasValue && q.SwLng.HasValue && q.NeLat.HasValue && q.NeLng.HasValue)
@@ -890,6 +894,53 @@ public class ListingsController : ControllerBase
         ParkingSpaces: listing.ParkingSpaces,
         LotShape: listing.LotShape);
 
+    // 80, not some other cutoff — the user's own ask ("terrenos que en el análisis de viabilidad
+    // comercial quedan con 80% o más") is the one place this threshold is specified; nothing in
+    // BusinessTypeCriteria itself suggests a number, so this is deliberately NOT read from there.
+    private const int ViabilityMatchThreshold = 80;
+
+    // Best-effort, same reasoning as NotifySavedSearchesAsync/SendFactSheetPdfAsync below: the
+    // listing is already saved, so a failure in this fan-out (the same DENUE/Overpass/Google
+    // Routes calls the on-demand viability-report page makes) must never turn a successful
+    // publish/edit into an error response. Deliberately catches everything, not a filtered list —
+    // same reasoning as SendFactSheetPdfAsync's own catch-all.
+    //
+    // Replaces every stored match for this listing rather than diffing adds/updates/removes
+    // separately — simpler, and cheap at this scale (at most one row per BusinessTypeCriteria row,
+    // ~25 today).
+    private async Task RecomputeViabilityMatchesAsync(Listing listing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Cleanup runs regardless of eligibility: an edit that changes PropertyType away from
+            // Land/Commercial (e.g. to House) must still drop whatever matches an earlier, eligible
+            // version of this listing had — otherwise they'd linger forever and keep this listing
+            // showing up under a "viable para X" filter it no longer qualifies for.
+            var existing = await _db.ListingViabilityMatches.Where(m => m.ListingId == listing.Id).ToListAsync(cancellationToken);
+            _db.ListingViabilityMatches.RemoveRange(existing);
+
+            if (ViabilityEligiblePropertyTypes.Contains(listing.PropertyType))
+            {
+                var analysis = await _viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
+                foreach (var business in analysis.Businesses.Where(b => b.Score >= ViabilityMatchThreshold))
+                {
+                    _db.ListingViabilityMatches.Add(new ListingViabilityMatch
+                    {
+                        ListingId = listing.Id,
+                        BusinessTypeKey = business.Key,
+                        Score = business.Score
+                    });
+                }
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to recompute viability matches for listing {ListingId}", listing.Id);
+        }
+    }
+
     // Mirrors the interactive viability-report page's own marker color scheme
     // (viability-report-page.component.ts's CATEGORY_MARKER_COLORS) so the PDF's static map and
     // the live page read as the same product, not two different visualizations of the same data.
@@ -1174,7 +1225,7 @@ public class ListingsController : ControllerBase
 
     [Authorize(Roles = "Owner")]
     [HttpPost]
-    public async Task<ActionResult<ListingDto>> Create([FromForm] ListingCreateDto dto)
+    public async Task<ActionResult<ListingDto>> Create([FromForm] ListingCreateDto dto, CancellationToken cancellationToken)
     {
         if (!dto.PriceOnRequest && dto.Price <= 0)
         {
@@ -1306,7 +1357,7 @@ public class ListingsController : ControllerBase
         await _db.SaveChangesAsync();
 
         var created = await _db.Listings
-            .Include(l => l.Images).Include(l => l.Owner).Include(l => l.Address)
+            .Include(l => l.Images).Include(l => l.Owner).Include(l => l.Address).Include(l => l.LandUseCategory)
             .FirstAsync(l => l.Id == listing.Id);
 
         var createdDto = created.ToDto(isAuthenticated: true);
@@ -1321,6 +1372,11 @@ public class ListingsController : ControllerBase
         // a real bottleneck once the saved-searches table is large; a background job/queue would
         // be the right fix then, not something to build ahead of actual need here.
         await NotifySavedSearchesAsync(listing);
+
+        // Sequential, not parallel with the notification above: both go through this same scoped
+        // _db instance, which isn't thread-safe for concurrent operations (same reasoning as
+        // ViabilityAnalysisService.AnalyzeAsync's own sequential _db calls).
+        await RecomputeViabilityMatchesAsync(created, cancellationToken);
 
         return CreatedAtAction(nameof(GetById), new { id = listing.Id }, createdDto);
     }
@@ -1376,14 +1432,14 @@ public class ListingsController : ControllerBase
 
     [Authorize(Roles = "Owner")]
     [HttpPut("{id:guid}")]
-    public async Task<ActionResult<ListingDto>> Update(Guid id, [FromForm] ListingUpdateDto dto)
+    public async Task<ActionResult<ListingDto>> Update(Guid id, [FromForm] ListingUpdateDto dto, CancellationToken cancellationToken)
     {
         if (!dto.PriceOnRequest && dto.Price <= 0)
         {
             return BadRequest(new { message = "Price must be greater than 0, or mark the listing as price-on-request." });
         }
 
-        var listing = await _db.Listings.Include(l => l.Images).Include(l => l.Address).FirstOrDefaultAsync(l => l.Id == id);
+        var listing = await _db.Listings.Include(l => l.Images).Include(l => l.Address).Include(l => l.LandUseCategory).FirstOrDefaultAsync(l => l.Id == id);
         if (listing is null) return NotFound();
         var userId = User.GetUserId();
         if (listing.OwnerId != userId) return Forbid();
@@ -1509,6 +1565,9 @@ public class ListingsController : ControllerBase
         // etc.) all feed BuildLotContext/AnalyzeAsync above — a stale cached score would otherwise
         // outlive the edit for up to ViabilityPreviewCacheDuration.
         _cache.Remove(ViabilityPreviewCacheKey(id));
+
+        // Same reasoning as Create: sequential, not parallel with anything else touching _db.
+        await RecomputeViabilityMatchesAsync(listing, cancellationToken);
 
         var updatedDto = listing.ToDto(isAuthenticated: true);
         // Same reason as Create: ListingService.update() splices this response into the

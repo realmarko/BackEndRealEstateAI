@@ -112,6 +112,9 @@ public static class ListingExtensions
         OwnerEmail = isAuthenticated ? (l.Owner?.Email ?? string.Empty) : RedactedOwnerEmail,
         CreatedAt = l.CreatedAt,
         ImageUrls = l.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).ToList(),
-        ViewCount = l.ViewCount
+        ViewCount = l.ViewCount,
+        // Every stored row already cleared the 80% threshold (see ListingViabilityMatch's own
+        // comment) — nothing here needs a Score >= 80 check of its own.
+        ViableForBusinessTypes = l.ViabilityMatches.Select(m => m.BusinessTypeKey).ToList()
     };
 }

@@ -254,6 +254,11 @@ public class ListingDto
     public DateTime CreatedAt { get; set; }
     public List<string> ImageUrls { get; set; } = new();
     public int ViewCount { get; set; }
+
+    // BusinessTypeCriteria.Key values this listing cleared 80% viability for (see
+    // ListingViabilityMatch) — empty for anything that isn't Land/Commercial, or that hasn't
+    // cleared 80% for any giro yet.
+    public List<string> ViableForBusinessTypes { get; set; } = new();
 }
 
 public class ListingPriceHistoryDto
@@ -359,6 +364,11 @@ public class ListingSearchQuery
     // Scopes results to listings owned by an agent who belongs to this brokerage (an
     // "inmobiliaria" page) — see ListingsController.Search for the cross-context resolution.
     public int? BrokerageId { get; set; }
+
+    // BusinessTypeCriteria.Key — scopes results to listings with a stored ListingViabilityMatch
+    // for this giro (so, implicitly, a score of 80 or more — see ListingViabilityMatch's own
+    // comment for why nothing lower is ever stored).
+    public string? ViableForBusinessType { get; set; }
 
     // Optional Google Maps viewport bounding box, used when the user pans/zooms the map
     public double? SwLat { get; set; }
