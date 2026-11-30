@@ -84,6 +84,31 @@ public class LeadsController : ControllerBase
         return NoContent();
     }
 
+    // POST /api/leads — Admin-only counterpart to CreateSellerLead above, for a terreno the
+    // operator got by phone, WhatsApp or in person (field prospecting per the business plan's own
+    // Fase 1) rather than through the public /vende-tu-terreno form. No notification email here —
+    // unlike the public form, the admin entering this already knows about it; the subject of that
+    // email is themselves.
+    [HttpPost]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<LeadDto>> Create(SellerLeadCreateDto dto)
+    {
+        var lead = new Lead
+        {
+            Name = dto.Name.Trim(),
+            Phone = dto.Phone.Trim(),
+            Email = string.IsNullOrWhiteSpace(dto.Email) ? null : dto.Email.Trim(),
+            Location = dto.Location.Trim(),
+            LotSizeSqm = dto.LotSizeSqm,
+            AskingPrice = dto.AskingPrice,
+            Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim()
+        };
+        _db.Leads.Add(lead);
+        await _db.SaveChangesAsync();
+
+        return Ok(ToDto(lead));
+    }
+
     // GET /api/leads?status=&page=&pageSize= — the CRM list behind /admin/captacion-terrenos.
     // Oldest-status-first ordering would bury new submissions, so newest-first (CreatedAt desc)
     // regardless of filter — this is a single-operator funnel today, not a shared queue where
@@ -148,23 +173,28 @@ public class LeadsController : ControllerBase
 
         await _db.SaveChangesAsync();
 
-        return Ok(new LeadDto
-        {
-            Id = lead.Id,
-            CreatedAt = lead.CreatedAt,
-            Name = lead.Name,
-            Phone = lead.Phone,
-            Email = lead.Email,
-            Location = lead.Location,
-            LotSizeSqm = lead.LotSizeSqm,
-            AskingPrice = lead.AskingPrice,
-            Notes = lead.Notes,
-            Status = lead.Status,
-            InternalNotes = lead.InternalNotes,
-            DiscardReason = lead.DiscardReason,
-            UpdatedAt = lead.UpdatedAt
-        });
+        return Ok(ToDto(lead));
     }
+
+    // Shared by Create and Update above — List's own mapping stays a separate inline Select
+    // (an EF LINQ-to-SQL projection can't call an arbitrary C# method), but these two run after
+    // the entity is already loaded in memory, so there's no reason to repeat the field list twice.
+    private static LeadDto ToDto(Lead lead) => new()
+    {
+        Id = lead.Id,
+        CreatedAt = lead.CreatedAt,
+        Name = lead.Name,
+        Phone = lead.Phone,
+        Email = lead.Email,
+        Location = lead.Location,
+        LotSizeSqm = lead.LotSizeSqm,
+        AskingPrice = lead.AskingPrice,
+        Notes = lead.Notes,
+        Status = lead.Status,
+        InternalNotes = lead.InternalNotes,
+        DiscardReason = lead.DiscardReason,
+        UpdatedAt = lead.UpdatedAt
+    };
 
     private static string StripControlCharacters(string value) =>
         new(value.Where(c => !char.IsControl(c)).ToArray());
