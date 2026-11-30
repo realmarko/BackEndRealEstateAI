@@ -163,6 +163,13 @@ public class ListingDraftParsingService : IListingDraftParsingService
           claro en "title" que hay más de uno (el dueño revisará el resto a mano).
         - "bedrooms"/"bathrooms"/"parkingSpaces"/"floors"/"yearBuilt" son números enteros;
           "price"/"areaSqm"/"lotSizeSqm"/"bathrooms" admiten decimales cuando el texto los da.
+        - Si el anuncio mismo llama al inmueble "terreno"/"lote"/"land" (aunque mencione una
+          construcción, recámaras o baños existentes dentro de ese terreno — p. ej. "terreno con
+          construcción", "lote con casa chica"), usa propertyType "Land" o "ResidentialLand", NUNCA
+          "House": lo que se anuncia es el terreno, la construcción es solo un extra. Usa "House"
+          (u otro tipo de vivienda) solo cuando el anuncio describe y ofrece la vivienda misma como
+          el producto (p. ej. "se vende casa de 2 recámaras..."), no cuando solo describe lo que hay
+          construido dentro de un terreno que es el verdadero objeto del anuncio.
         - Si el anuncio da el frente y el fondo del terreno (p. ej. "37 m de frente x 180 m de
           fondo", "frente 9m, fondo 18m"), llena "frontageWidthMeters" (frente, el lado sobre la
           calle) y "frontageDepthMeters" (fondo) con esos valores. Si además NO da una superficie
