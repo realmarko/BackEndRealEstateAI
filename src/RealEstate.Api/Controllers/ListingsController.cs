@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NetTopologySuite.Geometries;
 using RealEstate.Api.Data;
@@ -43,6 +44,9 @@ public class ListingsController : ControllerBase
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IMemoryCache _cache;
     private readonly ILogger<ListingsController> _logger;
+    // Only used by BackfillViabilityMatches, to keep that work running past the HTTP request's
+    // own lifetime (and this controller's own disposal) in a fresh DI scope — see its own comment.
+    private readonly IServiceScopeFactory _scopeFactory;
 
     // The analysis itself recomputes every call, but its two priciest inputs (DENUE, Overpass road
     // network) are already cached 24h server-side by their own services — this just avoids redoing
@@ -81,7 +85,8 @@ public class ListingsController : ControllerBase
         IOptions<ProdSyncOptions> prodSyncOptions,
         UserManager<ApplicationUser> userManager,
         IMemoryCache cache,
-        ILogger<ListingsController> logger)
+        ILogger<ListingsController> logger,
+        IServiceScopeFactory scopeFactory)
     {
         _db = db;
         _agentsDb = agentsDb;
@@ -103,6 +108,7 @@ public class ListingsController : ControllerBase
         _userManager = userManager;
         _cache = cache;
         _logger = logger;
+        _scopeFactory = scopeFactory;
     }
 
     // Property types the "Reporte de Viabilidad Comercial" applies to — mirrors the frontend's
@@ -895,24 +901,44 @@ public class ListingsController : ControllerBase
         LotShape: listing.LotShape);
 
     // One-time (or rerun-as-needed) backfill for listings published before this feature shipped —
-    // RecomputeViabilityMatchesAsync below only ever runs from Create/Update, so anything already
-    // live has zero stored matches until it's next edited. Admin-only operational tool, not part
-    // of the regular owner publish/edit flow.
+    // RecomputeViabilityMatchesAsync only ever runs from Create/Update, so anything already live
+    // has zero stored matches until it's next edited. Admin-only operational tool, not part of the
+    // regular owner publish/edit flow.
+    //
+    // Fires the actual work in the background (IServiceScopeFactory, not this request's own _db)
+    // and returns immediately — confirmed live that running it inline instead blocks the response
+    // long enough (dozens of listings × several external API calls each) for CloudFront's own
+    // timeout to kill the connection partway through, which leaves an admin with no way to tell
+    // whether it actually finished, and silently stops the loop for whatever listings hadn't been
+    // reached yet. A background Task survives that disconnect; this controller instance (and its
+    // request-scoped _db) does not, which is exactly why it needs its own scope instead.
     [Authorize(Roles = "Admin")]
     [HttpPost("backfill-viability-matches")]
-    public async Task<ActionResult<object>> BackfillViabilityMatches(CancellationToken cancellationToken)
+    public async Task<IActionResult> BackfillViabilityMatches()
     {
-        var listings = await _db.Listings
-            .Include(l => l.LandUseCategory)
+        var listingIds = await _db.Listings
             .Where(l => l.Status == ListingStatus.Active && ViabilityEligiblePropertyTypes.Contains(l.PropertyType))
-            .ToListAsync(cancellationToken);
+            .Select(l => l.Id)
+            .ToListAsync();
 
-        foreach (var listing in listings)
+        _ = Task.Run(async () =>
         {
-            await RecomputeViabilityMatchesAsync(listing, cancellationToken);
-        }
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var viabilityAnalysis = scope.ServiceProvider.GetRequiredService<IViabilityAnalysisService>();
+            var logger = scope.ServiceProvider.GetRequiredService<ILogger<ListingsController>>();
 
-        return Ok(new { processed = listings.Count });
+            foreach (var id in listingIds)
+            {
+                var listing = await db.Listings.AsNoTracking().Include(l => l.LandUseCategory).FirstOrDefaultAsync(l => l.Id == id);
+                if (listing is null) continue;
+                await RecomputeViabilityMatchesAsync(db, viabilityAnalysis, logger, listing, CancellationToken.None);
+            }
+
+            logger.LogInformation("Viability-match backfill finished: {Count} listings processed", listingIds.Count);
+        });
+
+        return Accepted(new { message = "Backfill started in the background — check the logs for completion.", count = listingIds.Count });
     }
 
     // 80, not some other cutoff — the user's own ask ("terrenos que en el análisis de viabilidad
@@ -929,7 +955,16 @@ public class ListingsController : ControllerBase
     // Replaces every stored match for this listing rather than diffing adds/updates/removes
     // separately — simpler, and cheap at this scale (at most one row per BusinessTypeCriteria row,
     // ~25 today).
-    private async Task RecomputeViabilityMatchesAsync(Listing listing, CancellationToken cancellationToken)
+    // static + explicit db/viabilityAnalysis/logger params (not this controller's own _db/
+    // _viabilityAnalysis/_logger) so BackfillViabilityMatches below can call this from a
+    // background Task running in its own DI scope, well after the controller instance that
+    // started it (and the HTTP request's own scoped _db) has already been disposed.
+    private static async Task RecomputeViabilityMatchesAsync(
+        ApplicationDbContext db,
+        IViabilityAnalysisService viabilityAnalysis,
+        ILogger logger,
+        Listing listing,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -937,15 +972,15 @@ public class ListingsController : ControllerBase
             // Land/Commercial (e.g. to House) must still drop whatever matches an earlier, eligible
             // version of this listing had — otherwise they'd linger forever and keep this listing
             // showing up under a "viable para X" filter it no longer qualifies for.
-            var existing = await _db.ListingViabilityMatches.Where(m => m.ListingId == listing.Id).ToListAsync(cancellationToken);
-            _db.ListingViabilityMatches.RemoveRange(existing);
+            var existing = await db.ListingViabilityMatches.Where(m => m.ListingId == listing.Id).ToListAsync(cancellationToken);
+            db.ListingViabilityMatches.RemoveRange(existing);
 
             if (ViabilityEligiblePropertyTypes.Contains(listing.PropertyType))
             {
-                var analysis = await _viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
+                var analysis = await viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
                 foreach (var business in analysis.Businesses.Where(b => b.Score >= ViabilityMatchThreshold))
                 {
-                    _db.ListingViabilityMatches.Add(new ListingViabilityMatch
+                    db.ListingViabilityMatches.Add(new ListingViabilityMatch
                     {
                         ListingId = listing.Id,
                         BusinessTypeKey = business.Key,
@@ -954,11 +989,11 @@ public class ListingsController : ControllerBase
                 }
             }
 
-            await _db.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to recompute viability matches for listing {ListingId}", listing.Id);
+            logger.LogWarning(ex, "Failed to recompute viability matches for listing {ListingId}", listing.Id);
         }
     }
 
@@ -1397,7 +1432,7 @@ public class ListingsController : ControllerBase
         // Sequential, not parallel with the notification above: both go through this same scoped
         // _db instance, which isn't thread-safe for concurrent operations (same reasoning as
         // ViabilityAnalysisService.AnalyzeAsync's own sequential _db calls).
-        await RecomputeViabilityMatchesAsync(created, cancellationToken);
+        await RecomputeViabilityMatchesAsync(_db, _viabilityAnalysis, _logger, created, cancellationToken);
 
         return CreatedAtAction(nameof(GetById), new { id = listing.Id }, createdDto);
     }
@@ -1588,7 +1623,7 @@ public class ListingsController : ControllerBase
         _cache.Remove(ViabilityPreviewCacheKey(id));
 
         // Same reasoning as Create: sequential, not parallel with anything else touching _db.
-        await RecomputeViabilityMatchesAsync(listing, cancellationToken);
+        await RecomputeViabilityMatchesAsync(_db, _viabilityAnalysis, _logger, listing, cancellationToken);
 
         var updatedDto = listing.ToDto(isAuthenticated: true);
         // Same reason as Create: ListingService.update() splices this response into the
