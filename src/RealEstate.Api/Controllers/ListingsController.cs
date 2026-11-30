@@ -894,6 +894,27 @@ public class ListingsController : ControllerBase
         ParkingSpaces: listing.ParkingSpaces,
         LotShape: listing.LotShape);
 
+    // One-time (or rerun-as-needed) backfill for listings published before this feature shipped —
+    // RecomputeViabilityMatchesAsync below only ever runs from Create/Update, so anything already
+    // live has zero stored matches until it's next edited. Admin-only operational tool, not part
+    // of the regular owner publish/edit flow.
+    [Authorize(Roles = "Admin")]
+    [HttpPost("backfill-viability-matches")]
+    public async Task<ActionResult<object>> BackfillViabilityMatches(CancellationToken cancellationToken)
+    {
+        var listings = await _db.Listings
+            .Include(l => l.LandUseCategory)
+            .Where(l => l.Status == ListingStatus.Active && ViabilityEligiblePropertyTypes.Contains(l.PropertyType))
+            .ToListAsync(cancellationToken);
+
+        foreach (var listing in listings)
+        {
+            await RecomputeViabilityMatchesAsync(listing, cancellationToken);
+        }
+
+        return Ok(new { processed = listings.Count });
+    }
+
     // 80, not some other cutoff — the user's own ask ("terrenos que en el análisis de viabilidad
     // comercial quedan con 80% o más") is the one place this threshold is specified; nothing in
     // BusinessTypeCriteria itself suggests a number, so this is deliberately NOT read from there.
