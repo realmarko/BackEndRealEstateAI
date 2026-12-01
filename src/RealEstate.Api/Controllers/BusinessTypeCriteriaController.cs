@@ -63,6 +63,8 @@ public class BusinessTypeCriteriaController : ControllerBase
         criterion.MinBuildingHeightMeters = dto.MinBuildingHeightMeters;
         criterion.MinParkingSpaces = dto.MinParkingSpaces;
         criterion.RequiresRegularShape = dto.RequiresRegularShape;
+        criterion.AnchorCategoryKeys = dto.AnchorCategoryKeys;
+        criterion.MinAnchorsNearby = dto.MinAnchorsNearby;
         criterion.Notes = dto.Notes;
 
         await _db.SaveChangesAsync();
@@ -91,6 +93,8 @@ public class BusinessTypeCriteriaController : ControllerBase
         MinBuildingHeightMeters = c.MinBuildingHeightMeters,
         MinParkingSpaces = c.MinParkingSpaces,
         RequiresRegularShape = c.RequiresRegularShape,
+        AnchorCategoryKeys = c.AnchorCategoryKeys,
+        MinAnchorsNearby = c.MinAnchorsNearby,
         Notes = c.Notes
     };
 }

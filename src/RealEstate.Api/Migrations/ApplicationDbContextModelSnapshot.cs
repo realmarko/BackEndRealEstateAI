@@ -367,6 +367,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("acceptable_land_use_categories");
 
+                    b.Property<string>("AnchorCategoryKeys")
+                        .HasColumnType("text")
+                        .HasColumnName("anchor_category_keys");
+
                     b.Property<bool>("BenefitsFromNearbyResidentialGrowth")
                         .HasColumnType("boolean")
                         .HasColumnName("benefits_from_nearby_residential_growth");
@@ -401,6 +405,10 @@ namespace RealEstate.Api.Migrations
                     b.Property<double?>("MaxLotSizeSqm")
                         .HasColumnType("double precision")
                         .HasColumnName("max_lot_size_sqm");
+
+                    b.Property<int?>("MinAnchorsNearby")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_anchors_nearby");
 
                     b.Property<double?>("MinBuildingHeightMeters")
                         .HasColumnType("double precision")
@@ -483,6 +491,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 2,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             CompetitorExclusionRadiusMeters = 400,
                             DenueSearchTerm = "farmacia",
@@ -502,6 +511,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 3,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             CompetitorExclusionRadiusMeters = 300,
                             DenueSearchTerm = "tienda de conveniencia",
@@ -520,6 +530,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 4,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             CompetitorExclusionRadiusMeters = 800,
                             DenueSearchTerm = "gimnasio",
@@ -537,6 +548,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 5,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             DenueSearchTerm = "restaurante",
                             DisplayName = "Restaurante",
@@ -571,6 +583,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 7,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             DenueSearchTerm = "banco",
                             DisplayName = "Sucursal bancaria",
@@ -713,6 +726,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 16,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             DenueSearchTerm = "local comercial",
                             DisplayName = "Local Comercial",
@@ -729,6 +743,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 17,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             CompetitorExclusionRadiusMeters = 250,
                             DenueSearchTerm = "cafetería",
@@ -766,6 +781,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 19,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             CompetitorExclusionRadiusMeters = 250,
                             DenueSearchTerm = "salón de belleza",
@@ -804,6 +820,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 21,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             CompetitorExclusionRadiusMeters = 200,
                             DenueSearchTerm = "tienda de conveniencia",
@@ -822,6 +839,7 @@ namespace RealEstate.Api.Migrations
                         {
                             Id = 22,
                             AcceptableLandUseCategories = "Urbano,Comercial",
+                            AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica",
                             BenefitsFromNearbyResidentialGrowth = true,
                             CompetitorExclusionRadiusMeters = 200,
                             DenueSearchTerm = "boutique",

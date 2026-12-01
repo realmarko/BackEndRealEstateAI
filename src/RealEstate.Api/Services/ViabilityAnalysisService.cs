@@ -220,7 +220,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
         foreach (var criterion in criteria)
         {
-            result.Businesses.Add(await ScoreBusinessAsync(criterion, lat, lng, lot, population, trafficCondition?.Level, nearbyTrafficCountStation is not null, nearbyFraccionamientos, cancellationToken));
+            result.Businesses.Add(await ScoreBusinessAsync(criterion, lat, lng, lot, population, trafficCondition?.Level, nearbyTrafficCountStation is not null, nearbyFraccionamientos, poiProximity, cancellationToken));
         }
 
         return result;
@@ -307,6 +307,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         TrafficCongestionLevel? trafficCongestion,
         bool hasNearbyTrafficCountStation,
         List<NearbyFraccionamiento> nearbyFraccionamientos,
+        List<PoiCategoryResultDto> poiProximity,
         CancellationToken cancellationToken)
     {
         var checks = new List<ViabilityCheckDto>();
@@ -832,6 +833,38 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     Detail = criterion.MinPopulationInRadius is null
                         ? $"Zona censal con {population.Population:N0} habitantes estimados."
                         : $"Zona censal con {population.Population:N0} habitantes estimados ({(passed ? "cumple el mínimo recomendado de" : "por debajo del mínimo recomendado de")} {criterion.MinPopulationInRadius.Value:N0})."
+                });
+            }
+        }
+
+        // "Qué hay cerca" feeding the score, not just display — only for giros whose own
+        // customers are walkable foot traffic (AnchorCategoryKeys set). A category that failed to
+        // be checked (Disponible: false) is excluded from the count rather than treated as zero —
+        // same "don't fabricate an absence we couldn't actually confirm" reasoning as every other
+        // DENUE-backed check here.
+        if (!string.IsNullOrWhiteSpace(criterion.AnchorCategoryKeys))
+        {
+            var anchorKeys = criterion.AnchorCategoryKeys.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var available = poiProximity.Where(p => anchorKeys.Contains(p.Key) && p.Disponible).ToList();
+            if (available.Count == 0)
+            {
+                checks.Add(new ViabilityCheckDto
+                {
+                    Label = "Generadores de tráfico cercanos",
+                    Passed = null,
+                    Detail = "No se pudo evaluar: no pudimos consultar el directorio de negocios cercanos en este momento."
+                });
+            }
+            else
+            {
+                var nearbyAnchors = available.Sum(p => p.Count500m);
+                var minAnchors = criterion.MinAnchorsNearby ?? 1;
+                var passed = nearbyAnchors >= minAnchors;
+                checks.Add(new ViabilityCheckDto
+                {
+                    Label = "Generadores de tráfico cercanos",
+                    Passed = passed,
+                    Detail = $"{nearbyAnchors} negocio(s) que generan tráfico peatonal (mercados, escuelas, comercio de barrio...) dentro de 500 m ({(passed ? "cumple" : "no cumple")} el mínimo recomendado de {minAnchors})."
                 });
             }
         }

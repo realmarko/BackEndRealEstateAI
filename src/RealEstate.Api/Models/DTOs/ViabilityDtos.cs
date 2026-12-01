@@ -20,6 +20,8 @@ public class BusinessTypeCriteriaDto
     public double? MinBuildingHeightMeters { get; set; }
     public int? MinParkingSpaces { get; set; }
     public bool? RequiresRegularShape { get; set; }
+    public string? AnchorCategoryKeys { get; set; }
+    public int? MinAnchorsNearby { get; set; }
     public string Notes { get; set; } = string.Empty;
 }
 
@@ -45,6 +47,8 @@ public class BusinessTypeCriteriaUpdateDto
     public double? MinBuildingHeightMeters { get; set; }
     public int? MinParkingSpaces { get; set; }
     public bool? RequiresRegularShape { get; set; }
+    public string? AnchorCategoryKeys { get; set; }
+    public int? MinAnchorsNearby { get; set; }
     public string Notes { get; set; } = string.Empty;
 }
 

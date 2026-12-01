@@ -106,5 +106,21 @@ public class BusinessTypeCriteria
     // as every other optional preference on this entity.
     public bool? RequiresRegularShape { get; set; }
 
+    // Comma-separated PoiProximityService.Categorias keys (e.g. "mercado,escuela,iglesia") this
+    // giro's own foot traffic depends on — null means this business type doesn't compete on nearby
+    // walkable anchors (a gas station or warehouse cares about road access/zoning, not whether
+    // there's a mercado next door). String, not List<string> — HasData + a collection-type column
+    // triggers a persistent PendingModelChangesWarning (hit this exact bug with CadenaCriterio.
+    // ValorTexto earlier this same session), so comma-separated text is the deliberate choice here.
+    public string? AnchorCategoryKeys { get; set; }
+
+    // Minimum combined DENUE-registered establishments across AnchorCategoryKeys within 500 m for
+    // ScoreBusinessAsync's "Generadores de tráfico cercanos" check to pass — null falls back to
+    // "any count above zero" when AnchorCategoryKeys is set. Only meaningful when
+    // AnchorCategoryKeys is non-null. Provisional like every other numeric threshold in this
+    // catalog (see this class's own doc comment) — tune via BusinessTypeCriteriaController's PUT
+    // as real outcomes come in, not a number validated with any chain yet.
+    public int? MinAnchorsNearby { get; set; }
+
     public string Notes { get; set; } = string.Empty;
 }
