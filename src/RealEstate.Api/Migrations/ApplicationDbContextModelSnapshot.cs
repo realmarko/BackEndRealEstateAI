@@ -837,6 +837,427 @@ namespace RealEstate.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.Cadena", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activa");
+
+                    b.Property<string>("Categoria")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("categoria");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("ModeloAdquisicion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("modelo_adquisicion");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("NotasInternas")
+                        .HasColumnType("text")
+                        .HasColumnName("notas_internas");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("slug");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cadenas");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cadenas_slug");
+
+                    b.ToTable("cadenas", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000001"),
+                            Activa = true,
+                            Categoria = "conveniencia",
+                            CreadoEn = new DateTime(2026, 11, 30, 0, 0, 0, 0, DateTimeKind.Utc),
+                            ModeloAdquisicion = "renta",
+                            Nombre = "Oxxo",
+                            Slug = "oxxo"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000002"),
+                            Activa = true,
+                            Categoria = "abarrotes",
+                            CreadoEn = new DateTime(2026, 11, 30, 0, 0, 0, 0, DateTimeKind.Utc),
+                            ModeloAdquisicion = "mixto",
+                            Nombre = "Tiendas 3B",
+                            Slug = "3b-tienda"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000003"),
+                            Activa = true,
+                            Categoria = "abarrotes",
+                            CreadoEn = new DateTime(2026, 11, 30, 0, 0, 0, 0, DateTimeKind.Utc),
+                            ModeloAdquisicion = "mixto",
+                            Nombre = "Tiendas Neto",
+                            Slug = "neto"
+                        });
+                });
+
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.CadenaCriterio", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("codigo");
+
+                    b.Property<string>("EtiquetaUsuario")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("etiqueta_usuario");
+
+                    b.Property<bool>("Excluyente")
+                        .HasColumnType("boolean")
+                        .HasColumnName("excluyente");
+
+                    b.Property<string>("Explicacion")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("explicacion");
+
+                    b.Property<int>("Operador")
+                        .HasColumnType("integer")
+                        .HasColumnName("operador");
+
+                    b.Property<Guid>("PerfilId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("perfil_id");
+
+                    b.Property<decimal>("Peso")
+                        .HasColumnType("numeric")
+                        .HasColumnName("peso");
+
+                    b.Property<decimal?>("ValorMax")
+                        .HasColumnType("numeric")
+                        .HasColumnName("valor_max");
+
+                    b.Property<decimal?>("ValorMin")
+                        .HasColumnType("numeric")
+                        .HasColumnName("valor_min");
+
+                    b.Property<string>("ValorTexto")
+                        .HasColumnType("text")
+                        .HasColumnName("valor_texto");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cadena_criterios");
+
+                    b.HasIndex("PerfilId", "Codigo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cadena_criterios_perfil_id_codigo");
+
+                    b.ToTable("cadena_criterios", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000001"),
+                            Codigo = "superficie_m2",
+                            EtiquetaUsuario = "Superficie mínima 300 m²",
+                            Excluyente = true,
+                            Operador = 0,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000001"),
+                            Peso = 1m,
+                            ValorMin = 300m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000002"),
+                            Codigo = "frente_m",
+                            EtiquetaUsuario = "Frente mínimo 15 m",
+                            Excluyente = true,
+                            Operador = 0,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000001"),
+                            Peso = 1m,
+                            ValorMin = 15m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000003"),
+                            Codigo = "fondo_m",
+                            EtiquetaUsuario = "Fondo deseable 18 m",
+                            Excluyente = false,
+                            Operador = 0,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000001"),
+                            Peso = 2m,
+                            ValorMin = 18m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000004"),
+                            Codigo = "es_esquina",
+                            EtiquetaUsuario = "Debe ser esquina",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000001"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000005"),
+                            Codigo = "vialidades_principales",
+                            EtiquetaUsuario = "2 o más vialidades principales (deseable)",
+                            Excluyente = false,
+                            Operador = 0,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000001"),
+                            Peso = 2m,
+                            ValorMin = 2m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000006"),
+                            Codigo = "regimen_propiedad",
+                            EtiquetaUsuario = "Régimen privado",
+                            Excluyente = true,
+                            Operador = 5,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000001"),
+                            Peso = 1m,
+                            ValorTexto = "Privado"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000007"),
+                            Codigo = "libre_gravamen",
+                            EtiquetaUsuario = "Libre de gravamen",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000001"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000008"),
+                            Codigo = "uso_suelo_compatible",
+                            EtiquetaUsuario = "Uso de suelo compatible",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000001"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000009"),
+                            Codigo = "superficie_m2",
+                            EtiquetaUsuario = "Superficie mínima 450 m²",
+                            Excluyente = true,
+                            Explicacion = "Mínimo publicado para local/bodega; para un terreno baldío el mínimo real puede ser distinto — confirmar con expansión 3B.",
+                            Operador = 0,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000002"),
+                            Peso = 1m,
+                            ValorMin = 450m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000010"),
+                            Codigo = "frente_m",
+                            EtiquetaUsuario = "Frente mayor a 10 m",
+                            Excluyente = true,
+                            Operador = 1,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000002"),
+                            Peso = 1m,
+                            ValorMin = 10m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000011"),
+                            Codigo = "regimen_propiedad",
+                            EtiquetaUsuario = "Régimen privado",
+                            Excluyente = true,
+                            Operador = 5,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000002"),
+                            Peso = 1m,
+                            ValorTexto = "Privado"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000012"),
+                            Codigo = "libre_gravamen",
+                            EtiquetaUsuario = "Libre de gravamen",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000002"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000013"),
+                            Codigo = "uso_suelo_compatible",
+                            EtiquetaUsuario = "Uso de suelo compatible",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000002"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000014"),
+                            Codigo = "superficie_m2",
+                            EtiquetaUsuario = "Superficie entre 220 y 350 m²",
+                            Excluyente = true,
+                            Operador = 3,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000003"),
+                            Peso = 1m,
+                            ValorMax = 350m,
+                            ValorMin = 220m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000015"),
+                            Codigo = "frente_m",
+                            EtiquetaUsuario = "Frente mínimo 10 m",
+                            Excluyente = true,
+                            Operador = 0,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000003"),
+                            Peso = 1m,
+                            ValorMin = 10m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000016"),
+                            Codigo = "regimen_propiedad",
+                            EtiquetaUsuario = "Régimen privado",
+                            Excluyente = true,
+                            Operador = 5,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000003"),
+                            Peso = 1m,
+                            ValorTexto = "Privado"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000017"),
+                            Codigo = "libre_gravamen",
+                            EtiquetaUsuario = "Libre de gravamen",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000003"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000018"),
+                            Codigo = "uso_suelo_compatible",
+                            EtiquetaUsuario = "Uso de suelo compatible",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000003"),
+                            Peso = 1m
+                        });
+                });
+
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.CadenaPerfil", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CadenaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cadena_id");
+
+                    b.Property<string>("Comentarios")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("comentarios");
+
+                    b.Property<int>("FuenteTipo")
+                        .HasColumnType("integer")
+                        .HasColumnName("fuente_tipo");
+
+                    b.Property<string>("FuenteUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("fuente_url");
+
+                    b.Property<DateOnly>("VerificadoEn")
+                        .HasColumnType("date")
+                        .HasColumnName("verificado_en");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<bool>("Vigente")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vigente");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cadena_perfiles");
+
+                    b.HasIndex("CadenaId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cadena_perfiles_cadena_id_version");
+
+                    b.ToTable("cadena_perfiles", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000001"),
+                            CadenaId = new Guid("00000000-0000-0000-0001-000000000001"),
+                            Comentarios = "Referencia pública (estudio-mercado-y-plan-de-accion-terrenos-cadenas.md); sin contacto directo con expansión Oxxo todavía.",
+                            FuenteTipo = 2,
+                            VerificadoEn = new DateOnly(2026, 11, 27),
+                            Version = 1,
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000002"),
+                            CadenaId = new Guid("00000000-0000-0000-0001-000000000002"),
+                            Comentarios = "Página oficial de 3B (captura 2026-11-27); la superficie de terreno (vs. local/bodega ya construidos) está pendiente de confirmar con expansión — ver el criterio superficie_m2.",
+                            FuenteTipo = 0,
+                            VerificadoEn = new DateOnly(2026, 11, 27),
+                            Version = 1,
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000003"),
+                            CadenaId = new Guid("00000000-0000-0000-0001-000000000003"),
+                            Comentarios = "Referencia pública (estudio-mercado-y-plan-de-accion-terrenos-cadenas.md); sin contacto directo con expansión Neto todavía.",
+                            FuenteTipo = 2,
+                            VerificadoEn = new DateOnly(2026, 11, 27),
+                            Version = 1,
+                            Vigente = true
+                        });
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.ErrorLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1299,9 +1720,25 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("text")
                         .HasColumnName("email");
 
+                    b.Property<bool?>("EsEsquina")
+                        .HasColumnType("boolean")
+                        .HasColumnName("es_esquina");
+
+                    b.Property<decimal?>("FondoM")
+                        .HasColumnType("numeric")
+                        .HasColumnName("fondo_m");
+
+                    b.Property<decimal?>("FrenteM")
+                        .HasColumnType("numeric")
+                        .HasColumnName("frente_m");
+
                     b.Property<string>("InternalNotes")
                         .HasColumnType("text")
                         .HasColumnName("internal_notes");
+
+                    b.Property<bool?>("LibreGravamen")
+                        .HasColumnType("boolean")
+                        .HasColumnName("libre_gravamen");
 
                     b.Property<string>("Location")
                         .IsRequired()
@@ -1321,10 +1758,18 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("text")
                         .HasColumnName("notes");
 
+                    b.Property<int?>("NumVialidadesPrincipales")
+                        .HasColumnType("integer")
+                        .HasColumnName("num_vialidades_principales");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("phone");
+
+                    b.Property<int?>("Regimen")
+                        .HasColumnType("integer")
+                        .HasColumnName("regimen");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer")
@@ -1333,6 +1778,10 @@ namespace RealEstate.Api.Migrations
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<bool?>("UsoSueloCompatible")
+                        .HasColumnType("boolean")
+                        .HasColumnName("uso_suelo_compatible");
 
                     b.HasKey("Id")
                         .HasName("pk_leads");
@@ -2661,6 +3110,30 @@ namespace RealEstate.Api.Migrations
                         .HasConstraintName("fk_asp_net_user_tokens_asp_net_users_user_id");
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.CadenaCriterio", b =>
+                {
+                    b.HasOne("RealEstate.Api.Models.Entities.CadenaPerfil", "Perfil")
+                        .WithMany("Criterios")
+                        .HasForeignKey("PerfilId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cadena_criterios_cadena_perfiles_perfil_id");
+
+                    b.Navigation("Perfil");
+                });
+
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.CadenaPerfil", b =>
+                {
+                    b.HasOne("RealEstate.Api.Models.Entities.Cadena", "Cadena")
+                        .WithMany("Perfiles")
+                        .HasForeignKey("CadenaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cadena_perfiles_cadenas_cadena_id");
+
+                    b.Navigation("Cadena");
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.Favorite", b =>
                 {
                     b.HasOne("RealEstate.Api.Models.Entities.Listing", "Listing")
@@ -2895,6 +3368,16 @@ namespace RealEstate.Api.Migrations
                     b.Navigation("Listings");
 
                     b.Navigation("SavedSearches");
+                });
+
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.Cadena", b =>
+                {
+                    b.Navigation("Perfiles");
+                });
+
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.CadenaPerfil", b =>
+                {
+                    b.Navigation("Criterios");
                 });
 
             modelBuilder.Entity("RealEstate.Api.Models.Entities.Fraccionamiento", b =>

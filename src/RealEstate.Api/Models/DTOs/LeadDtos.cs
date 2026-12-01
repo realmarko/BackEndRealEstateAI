@@ -32,13 +32,36 @@ public class LeadDto
     public string? InternalNotes { get; set; }
     public string? DiscardReason { get; set; }
     public DateTime? UpdatedAt { get; set; }
+
+    // "Ficha" fields — see Lead's own doc comment. Null until an admin fills them in.
+    public decimal? FrenteM { get; set; }
+    public decimal? FondoM { get; set; }
+    public bool? EsEsquina { get; set; }
+    public int? NumVialidadesPrincipales { get; set; }
+    // String, not the LandTenureType enum directly — same convention as ListingDto.LandTenure:
+    // LandTenureType has no JsonConverter (it's shared with Listing, whose own wire format this
+    // must not change), so a response DTO exposes it as a name via .ToString(), while the request
+    // DTO below keeps the raw enum/number the frontend's own TO_NUMBER map already sends.
+    public string? Regimen { get; set; }
+    public bool? LibreGravamen { get; set; }
+    public bool? UsoSueloCompatible { get; set; }
 }
 
 // PATCH /api/leads/{id} (Admin) — every field optional so the admin can move the status without
-// retyping notes, or save a note without changing the status.
+// retyping notes, or save a note without changing the status. The ficha fields below follow the
+// same "whole-form save" contract as Status/InternalNotes/DiscardReason — see LeadsController.
 public class LeadUpdateDto
 {
     public LeadStatus? Status { get; set; }
     [MaxLength(4000)] public string? InternalNotes { get; set; }
     [MaxLength(500)] public string? DiscardReason { get; set; }
+
+    [Range(0, 100_000_000)] public decimal? LotSizeSqm { get; set; }
+    [Range(0, 10_000)] public decimal? FrenteM { get; set; }
+    [Range(0, 10_000)] public decimal? FondoM { get; set; }
+    public bool? EsEsquina { get; set; }
+    [Range(0, 20)] public int? NumVialidadesPrincipales { get; set; }
+    public LandTenureType? Regimen { get; set; }
+    public bool? LibreGravamen { get; set; }
+    public bool? UsoSueloCompatible { get; set; }
 }

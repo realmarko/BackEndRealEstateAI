@@ -40,4 +40,20 @@ public class Lead
     // lead haven't been validated yet (see the business plan's own "hipótesis a validar").
     public string? DiscardReason { get; set; }
     public DateTime? UpdatedAt { get; set; }
+
+    // "Ficha" measurement/legal fields from spec-tecnica-captacion-cadenas.md's ficha_captacion —
+    // kept on this same Lead row rather than a separate ficha_captacion table (that spec's own
+    // richer model, ~30 columns, is overkill before this business has validated which of its
+    // fields actually matter) and admin-only, same as Status/InternalNotes above: null until an
+    // admin fills them in while reviewing a lead, never collected from the public sell-land form
+    // yet. Only the subset EvaluacionCadenasService's seeded criteria actually evaluate — not
+    // every code in the spec's own catalog (servicios, topografía, predial, etc. aren't captured
+    // here yet; adding one later is just a new nullable column, not a migration of this table).
+    public decimal? FrenteM { get; set; }
+    public decimal? FondoM { get; set; }
+    public bool? EsEsquina { get; set; }
+    public int? NumVialidadesPrincipales { get; set; }
+    public LandTenureType? Regimen { get; set; }
+    public bool? LibreGravamen { get; set; }
+    public bool? UsoSueloCompatible { get; set; }
 }

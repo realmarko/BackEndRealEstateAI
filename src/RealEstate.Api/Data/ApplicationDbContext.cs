@@ -35,6 +35,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<SaleProcessTask> SaleProcessTasks => Set<SaleProcessTask>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Lead> Leads => Set<Lead>();
+    public DbSet<Cadena> Cadenas => Set<Cadena>();
+    public DbSet<CadenaPerfil> CadenaPerfiles => Set<CadenaPerfil>();
+    public DbSet<CadenaCriterio> CadenaCriterios => Set<CadenaCriterio>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -514,5 +517,110 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
                   .HasForeignKey(t => t.UserId)
                   .OnDelete(DeleteBehavior.Cascade);
         });
+
+        builder.Entity<Cadena>(entity =>
+        {
+            entity.Property(c => c.Slug).HasMaxLength(50).IsRequired();
+            entity.HasIndex(c => c.Slug).IsUnique();
+            entity.Property(c => c.Nombre).HasMaxLength(100).IsRequired();
+            entity.Property(c => c.Categoria).HasMaxLength(50).IsRequired();
+            entity.Property(c => c.ModeloAdquisicion).HasMaxLength(50).IsRequired();
+
+            entity.HasMany(c => c.Perfiles)
+                  .WithOne(p => p.Cadena)
+                  .HasForeignKey(p => p.CadenaId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            // Starter catalog, EXACTLY the spec's own "VALIDAR antes de publicar" seed (section 3)
+            // — real public references as of the market-study doc's own research date (27/11/2026),
+            // not yet confirmed with each chain's expansion department. Only the three chains with
+            // a concrete, mostly-unconditional public minimum are seeded for this first cut
+            // (EvaluacionCadenasService below); 3B CEDIS, Bodega Aurrerá Express ("inferido", no
+            // real source) and the farmacia/pizzería "sin perfil" placeholders are deliberately
+            // left out rather than seeded with criteria this app can't actually stand behind yet.
+            entity.HasData(
+                new Cadena { Id = CadenaIds.Oxxo, Slug = "oxxo", Nombre = "Oxxo", Categoria = "conveniencia", ModeloAdquisicion = "renta", Activa = true, CreadoEn = SeedDate },
+                new Cadena { Id = CadenaIds.TresB, Slug = "3b-tienda", Nombre = "Tiendas 3B", Categoria = "abarrotes", ModeloAdquisicion = "mixto", Activa = true, CreadoEn = SeedDate },
+                new Cadena { Id = CadenaIds.Neto, Slug = "neto", Nombre = "Tiendas Neto", Categoria = "abarrotes", ModeloAdquisicion = "mixto", Activa = true, CreadoEn = SeedDate }
+            );
+        });
+
+        builder.Entity<CadenaPerfil>(entity =>
+        {
+            entity.Property(p => p.FuenteUrl).HasMaxLength(500);
+            entity.Property(p => p.Comentarios).HasMaxLength(1000);
+            entity.HasIndex(p => new { p.CadenaId, p.Version }).IsUnique();
+
+            entity.HasMany(p => p.Criterios)
+                  .WithOne(c => c.Perfil)
+                  .HasForeignKey(c => c.PerfilId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasData(
+                new CadenaPerfil { Id = CadenaIds.OxxoPerfil, CadenaId = CadenaIds.Oxxo, Version = 1, Vigente = true, VerificadoEn = SeedVerifiedOn, FuenteTipo = FuenteTipo.Prensa, Comentarios = "Referencia pública (estudio-mercado-y-plan-de-accion-terrenos-cadenas.md); sin contacto directo con expansión Oxxo todavía." },
+                new CadenaPerfil { Id = CadenaIds.TresBPerfil, CadenaId = CadenaIds.TresB, Version = 1, Vigente = true, VerificadoEn = SeedVerifiedOn, FuenteTipo = FuenteTipo.Oficial, Comentarios = "Página oficial de 3B (captura 2026-11-27); la superficie de terreno (vs. local/bodega ya construidos) está pendiente de confirmar con expansión — ver el criterio superficie_m2." },
+                new CadenaPerfil { Id = CadenaIds.NetoPerfil, CadenaId = CadenaIds.Neto, Version = 1, Vigente = true, VerificadoEn = SeedVerifiedOn, FuenteTipo = FuenteTipo.Prensa, Comentarios = "Referencia pública (estudio-mercado-y-plan-de-accion-terrenos-cadenas.md); sin contacto directo con expansión Neto todavía." }
+            );
+        });
+
+        builder.Entity<CadenaCriterio>(entity =>
+        {
+            entity.Property(c => c.Codigo).HasMaxLength(50).IsRequired();
+            entity.Property(c => c.EtiquetaUsuario).HasMaxLength(200).IsRequired();
+            entity.Property(c => c.Explicacion).HasMaxLength(500);
+            entity.HasIndex(c => new { c.PerfilId, c.Codigo }).IsUnique();
+
+            // The "Todas" row in the spec's own seed table (régimen privado, libre de gravamen,
+            // uso de suelo compatible) isn't modeled as a fake shared Cadena — each real chain's
+            // own perfil below just repeats these same three criteria, since every chain profile
+            // needs its own self-contained criterio list for EvaluacionCadenasService to read.
+            entity.HasData(
+                // Oxxo
+                new CadenaCriterio { Id = CadenaIds.Criterio(1), PerfilId = CadenaIds.OxxoPerfil, Codigo = "superficie_m2", Operador = CriterioOperador.Gte, ValorMin = 300, Excluyente = true, Peso = 1, EtiquetaUsuario = "Superficie mínima 300 m²" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(2), PerfilId = CadenaIds.OxxoPerfil, Codigo = "frente_m", Operador = CriterioOperador.Gte, ValorMin = 15, Excluyente = true, Peso = 1, EtiquetaUsuario = "Frente mínimo 15 m" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(3), PerfilId = CadenaIds.OxxoPerfil, Codigo = "fondo_m", Operador = CriterioOperador.Gte, ValorMin = 18, Excluyente = false, Peso = 2, EtiquetaUsuario = "Fondo deseable 18 m" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(4), PerfilId = CadenaIds.OxxoPerfil, Codigo = "es_esquina", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Debe ser esquina" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(5), PerfilId = CadenaIds.OxxoPerfil, Codigo = "vialidades_principales", Operador = CriterioOperador.Gte, ValorMin = 2, Excluyente = false, Peso = 2, EtiquetaUsuario = "2 o más vialidades principales (deseable)" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(6), PerfilId = CadenaIds.OxxoPerfil, Codigo = "regimen_propiedad", Operador = CriterioOperador.In, ValorTexto = "Privado", Excluyente = true, Peso = 1, EtiquetaUsuario = "Régimen privado" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(7), PerfilId = CadenaIds.OxxoPerfil, Codigo = "libre_gravamen", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Libre de gravamen" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(8), PerfilId = CadenaIds.OxxoPerfil, Codigo = "uso_suelo_compatible", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Uso de suelo compatible" },
+
+                // 3B (tienda) — altura_m/forma_regular/estacionamiento/entorno deliberately not
+                // seeded here: altura_m only applies to an already-built local/bodega (not a bare
+                // terreno), and forma_regular/estacionamiento/entorno are qualitative/conditional
+                // criteria this evaluator's current Codigo catalog can't score yet.
+                new CadenaCriterio { Id = CadenaIds.Criterio(9), PerfilId = CadenaIds.TresBPerfil, Codigo = "superficie_m2", Operador = CriterioOperador.Gte, ValorMin = 450, Excluyente = true, Peso = 1, EtiquetaUsuario = "Superficie mínima 450 m²", Explicacion = "Mínimo publicado para local/bodega; para un terreno baldío el mínimo real puede ser distinto — confirmar con expansión 3B." },
+                new CadenaCriterio { Id = CadenaIds.Criterio(10), PerfilId = CadenaIds.TresBPerfil, Codigo = "frente_m", Operador = CriterioOperador.Gt, ValorMin = 10, Excluyente = true, Peso = 1, EtiquetaUsuario = "Frente mayor a 10 m" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(11), PerfilId = CadenaIds.TresBPerfil, Codigo = "regimen_propiedad", Operador = CriterioOperador.In, ValorTexto = "Privado", Excluyente = true, Peso = 1, EtiquetaUsuario = "Régimen privado" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(12), PerfilId = CadenaIds.TresBPerfil, Codigo = "libre_gravamen", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Libre de gravamen" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(13), PerfilId = CadenaIds.TresBPerfil, Codigo = "uso_suelo_compatible", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Uso de suelo compatible" },
+
+                // Neto
+                new CadenaCriterio { Id = CadenaIds.Criterio(14), PerfilId = CadenaIds.NetoPerfil, Codigo = "superficie_m2", Operador = CriterioOperador.Between, ValorMin = 220, ValorMax = 350, Excluyente = true, Peso = 1, EtiquetaUsuario = "Superficie entre 220 y 350 m²" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(15), PerfilId = CadenaIds.NetoPerfil, Codigo = "frente_m", Operador = CriterioOperador.Gte, ValorMin = 10, Excluyente = true, Peso = 1, EtiquetaUsuario = "Frente mínimo 10 m" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(16), PerfilId = CadenaIds.NetoPerfil, Codigo = "regimen_propiedad", Operador = CriterioOperador.In, ValorTexto = "Privado", Excluyente = true, Peso = 1, EtiquetaUsuario = "Régimen privado" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(17), PerfilId = CadenaIds.NetoPerfil, Codigo = "libre_gravamen", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Libre de gravamen" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(18), PerfilId = CadenaIds.NetoPerfil, Codigo = "uso_suelo_compatible", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Uso de suelo compatible" }
+            );
+        });
     }
+
+    // Fixed, hand-assigned Guids for the Cadena/CadenaPerfil/CadenaCriterio seed above — HasData
+    // needs stable keys across migrations, unlike `= Guid.NewGuid()` on the entity itself (which
+    // would generate a new value every time the model snapshot is rebuilt).
+    private static class CadenaIds
+    {
+        public static readonly Guid Oxxo = Guid.Parse("00000000-0000-0000-0001-000000000001");
+        public static readonly Guid TresB = Guid.Parse("00000000-0000-0000-0001-000000000002");
+        public static readonly Guid Neto = Guid.Parse("00000000-0000-0000-0001-000000000003");
+
+        public static readonly Guid OxxoPerfil = Guid.Parse("00000000-0000-0000-0002-000000000001");
+        public static readonly Guid TresBPerfil = Guid.Parse("00000000-0000-0000-0002-000000000002");
+        public static readonly Guid NetoPerfil = Guid.Parse("00000000-0000-0000-0002-000000000003");
+
+        public static Guid Criterio(int n) => Guid.Parse($"00000000-0000-0000-0003-{n:D12}");
+    }
+
+    private static readonly DateTime SeedDate = new(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateOnly SeedVerifiedOn = new(2026, 11, 27);
 }

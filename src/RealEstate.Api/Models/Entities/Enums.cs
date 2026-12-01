@@ -176,3 +176,49 @@ public enum CardinalOrientationType
     Sureste = 6,
     Suroeste = 7
 }
+
+// How a CadenaCriterio compares the lead's real value against the requirement — see
+// EvaluacionCadenasService. "Gt" isn't in spec-tecnica-captacion-cadenas.md's own stated list
+// ('gte','lte','between','eq','in','bool_true') but IS used by its own seed data (3B's frente_m
+// > 10, strictly), so it's included here to match the real seed rather than the prose above it.
+public enum CriterioOperador
+{
+    Gte = 0,
+    Gt = 1,
+    Lte = 2,
+    Between = 3,
+    Eq = 4,
+    In = 5,
+    BoolTrue = 6
+}
+
+// Where a CadenaPerfil's requirements came from — shown next to every requirement in the UI
+// (espacial-design-rules #6) so a visitor/admin can tell a chain's own published minimum from
+// this app's own best guess. 'Inferido' profiles (see the business plan's Bodega Aurrerá Express
+// note) never produce an Excluyente=true criterio until a real source replaces them.
+public enum FuenteTipo
+{
+    Oficial = 0,
+    ContactoExpansion = 1,
+    Prensa = 2,
+    Inferido = 3
+}
+
+// Serialized as its member name — same reasoning as LeadStatus above: the admin CRM panel needs
+// a readable value and has no separate number<->label table for this one.
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum EstadoCriterio
+{
+    Cumple = 0,
+    NoCumple = 1,
+    FaltaDato = 2
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum VeredictoCadena
+{
+    Cumple = 0,
+    NoCumple = 1,
+    Posible = 2,
+    SinPerfil = 3
+}

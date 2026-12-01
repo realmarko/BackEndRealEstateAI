@@ -24,17 +24,20 @@ public class LeadsController : ControllerBase
     private readonly IEmailService _emailService;
     private readonly LeadsOptions _options;
     private readonly ILogger<LeadsController> _logger;
+    private readonly IEvaluacionCadenasService _evaluacionCadenasService;
 
     public LeadsController(
         ApplicationDbContext db,
         IEmailService emailService,
         IOptions<LeadsOptions> options,
-        ILogger<LeadsController> logger)
+        ILogger<LeadsController> logger,
+        IEvaluacionCadenasService evaluacionCadenasService)
     {
         _db = db;
         _emailService = emailService;
         _options = options.Value;
         _logger = logger;
+        _evaluacionCadenasService = evaluacionCadenasService;
     }
 
     // POST /api/leads/sellers — the "Vende tu terreno a cadenas comerciales" landing page's form.
@@ -146,7 +149,14 @@ public class LeadsController : ControllerBase
                 Status = l.Status,
                 InternalNotes = l.InternalNotes,
                 DiscardReason = l.DiscardReason,
-                UpdatedAt = l.UpdatedAt
+                UpdatedAt = l.UpdatedAt,
+                FrenteM = l.FrenteM,
+                FondoM = l.FondoM,
+                EsEsquina = l.EsEsquina,
+                NumVialidadesPrincipales = l.NumVialidadesPrincipales,
+                Regimen = l.Regimen == null ? null : l.Regimen.Value.ToString(),
+                LibreGravamen = l.LibreGravamen,
+                UsoSueloCompatible = l.UsoSueloCompatible
             })
             .ToListAsync();
 
@@ -169,11 +179,33 @@ public class LeadsController : ControllerBase
         // the admin may flip back and forth while deciding, and the reason they already typed
         // shouldn't vanish just because they haven't saved the final status yet.
         lead.DiscardReason = string.IsNullOrWhiteSpace(dto.DiscardReason) ? null : dto.DiscardReason.Trim();
+        lead.LotSizeSqm = dto.LotSizeSqm;
+        lead.FrenteM = dto.FrenteM;
+        lead.FondoM = dto.FondoM;
+        lead.EsEsquina = dto.EsEsquina;
+        lead.NumVialidadesPrincipales = dto.NumVialidadesPrincipales;
+        lead.Regimen = dto.Regimen;
+        lead.LibreGravamen = dto.LibreGravamen;
+        lead.UsoSueloCompatible = dto.UsoSueloCompatible;
         lead.UpdatedAt = DateTime.UtcNow;
 
         await _db.SaveChangesAsync();
 
         return Ok(ToDto(lead));
+    }
+
+    // GET /api/leads/{id}/evaluaciones — "cumple mínimos" breakdown per active Cadena, computed
+    // live from the lead's current ficha fields (see EvaluacionCadenasService). The admin panel
+    // calls this on demand (not on every List() row) since it's one query per active Cadena.
+    [HttpGet("{id:guid}/evaluaciones")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<List<EvaluacionCadenaDto>>> Evaluaciones(Guid id, CancellationToken cancellationToken)
+    {
+        var exists = await _db.Leads.AsNoTracking().AnyAsync(l => l.Id == id, cancellationToken);
+        if (!exists) return NotFound();
+
+        var evaluaciones = await _evaluacionCadenasService.EvaluarAsync(id, cancellationToken);
+        return Ok(evaluaciones);
     }
 
     // Shared by Create and Update above — List's own mapping stays a separate inline Select
@@ -193,7 +225,14 @@ public class LeadsController : ControllerBase
         Status = lead.Status,
         InternalNotes = lead.InternalNotes,
         DiscardReason = lead.DiscardReason,
-        UpdatedAt = lead.UpdatedAt
+        UpdatedAt = lead.UpdatedAt,
+        FrenteM = lead.FrenteM,
+        FondoM = lead.FondoM,
+        EsEsquina = lead.EsEsquina,
+        NumVialidadesPrincipales = lead.NumVialidadesPrincipales,
+        Regimen = lead.Regimen?.ToString(),
+        LibreGravamen = lead.LibreGravamen,
+        UsoSueloCompatible = lead.UsoSueloCompatible
     };
 
     private static string StripControlCharacters(string value) =>
