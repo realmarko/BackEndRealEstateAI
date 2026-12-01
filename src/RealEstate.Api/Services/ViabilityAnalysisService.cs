@@ -57,6 +57,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
     private readonly ApplicationDbContext _db;
     private readonly IDenueService _denueService;
+    private readonly IGooglePlacesService _placesService;
     private readonly IPoiProximityService _poiProximityService;
     private readonly IPopulationDensityService _populationDensityService;
     private readonly IRoadNetworkService _roadNetworkService;
@@ -67,6 +68,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     public ViabilityAnalysisService(
         ApplicationDbContext db,
         IDenueService denueService,
+        IGooglePlacesService placesService,
         IPoiProximityService poiProximityService,
         IPopulationDensityService populationDensityService,
         IRoadNetworkService roadNetworkService,
@@ -76,6 +78,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     {
         _db = db;
         _denueService = denueService;
+        _placesService = placesService;
         _poiProximityService = poiProximityService;
         _populationDensityService = populationDensityService;
         _roadNetworkService = roadNetworkService;
@@ -881,11 +884,31 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         }
 
         var nearbyCompetitors = new List<NearbyBusinessDto>();
+        string? competitorsDataSource = null;
         if (criterion.CompetitorExclusionRadiusMeters is not null)
         {
             try
             {
                 var establishments = await _denueService.ListNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken);
+
+                // DENUE's census lags real openings — confirmed live, 2026-12-01, a Tiendas 3B
+                // that genuinely exists (and shows on Google Maps) wasn't registered in DENUE at
+                // all yet. Only tried when DENUE found literally nothing: never doubles the call
+                // (and its cost) for the common case where DENUE already answered, and never
+                // risks duplicate/mismatched entries from merging two sources.
+                if (establishments.Count == 0)
+                {
+                    try
+                    {
+                        establishments = await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken);
+                        if (establishments.Count > 0) competitorsDataSource = "google_places";
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+                    {
+                        _logger.LogWarning(ex, "Google Places competitor fallback failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
+                    }
+                }
+
                 var passed = establishments.Count == 0;
                 checks.Add(new ViabilityCheckDto
                 {
@@ -952,7 +975,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 ? $"No cumple el mínimo requerido: {string.Join("; ", sizeDisqualifiers)}."
                 : (capped ? $"Limitado por: {string.Join("; ", hardBlockers)}." : null),
             Checks = checks.Concat(informationalChecks).ToList(),
-            NearbyCompetitors = nearbyCompetitors
+            NearbyCompetitors = nearbyCompetitors,
+            CompetitorsDataSource = competitorsDataSource
         };
     }
 

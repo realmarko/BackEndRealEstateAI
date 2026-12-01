@@ -70,6 +70,11 @@ public class BusinessViabilityDto
     // capped (see ViabilityAnalysisService.MaxNamedCompetitors). Empty when the business type
     // isn't competitor-sensitive (no CompetitorExclusionRadiusMeters) or none were found.
     public List<NearbyBusinessDto> NearbyCompetitors { get; set; } = new();
+    // Set to "google_places" when NearbyCompetitors came from the Places fallback (DENUE had
+    // nothing registered for this giro/point — see ScoreBusinessAsync's own comment) rather than
+    // DENUE itself; null when NearbyCompetitors is empty or DENUE answered it directly. Exists so
+    // the frontend never mislabels a Google Maps-style result as "registro oficial de INEGI".
+    public string? CompetitorsDataSource { get; set; }
 }
 
 // A named, real establishment near the point — either a same-category competitor

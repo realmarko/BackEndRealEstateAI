@@ -115,6 +115,10 @@ builder.Services.AddHttpClient<IStaticMapService, StaticMapService>(client => cl
 // GoogleMapsOptions section (RoutesApiKey), its own HttpClient/timeout since this is a separate,
 // paid, per-request Google API.
 builder.Services.AddHttpClient<IGoogleTrafficService, GoogleTrafficService>(client => client.Timeout = TimeSpan.FromSeconds(5));
+// Places API (New) Text Search — competitor-search fallback for when DENUE has nothing (see
+// GoogleMapsOptions.PlacesApiKey and GooglePlacesService's own comments). Same GoogleMapsOptions
+// section, its own HttpClient/timeout since this is a separate, paid, per-request Google API.
+builder.Services.AddHttpClient<IGooglePlacesService, GooglePlacesService>(client => client.Timeout = TimeSpan.FromSeconds(5));
 
 // ---- Anthropic (Claude) — parses a pasted classified-ad text into structured listing fields
 // for /listings/new's autofill, see ListingDraftParsingService. 20s timeout: an LLM call is

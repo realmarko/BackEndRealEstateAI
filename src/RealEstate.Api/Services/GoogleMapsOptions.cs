@@ -23,4 +23,12 @@ public class GoogleMapsOptions
     // lat/lng when the link itself doesn't already embed coordinates (most "place" share links
     // from the Maps app resolve to a CID reference, not a @lat,lng URL).
     public string GeocodingApiKey { get; set; } = "CHANGE_ME_GOOGLE_GEOCODING_API_KEY";
+
+    // Separate key, restricted to "Places API (New)" only (same referrer-vs-server-IP reasoning
+    // as the keys above) — used by GooglePlacesService as a competitor-search fallback when DENUE
+    // genuinely doesn't have a real business registered yet (INEGI's census lags real openings;
+    // confirmed live, 2026-12-01: a Tiendas 3B that already exists on Google Maps wasn't in DENUE
+    // at all). Text Search is billed per call (own budget alert needed in Google Cloud once set),
+    // same reasoning as RoutesApiKey — GooglePlacesService's own cache bounds call volume.
+    public string PlacesApiKey { get; set; } = "CHANGE_ME_GOOGLE_PLACES_API_KEY";
 }
