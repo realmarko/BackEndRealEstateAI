@@ -347,11 +347,18 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         }
         else
         {
+            // Unlike most "missing data" branches in this method, frontage has a hard minimum
+            // for every giro (BusinessTypeCriteria.MinFrontageMeters is non-nullable) — claiming
+            // a listing is viable for a giro that needs 20 m of frontage without knowing whether
+            // it even HAS 20 m would be actively misleading, not just incomplete. So this counts
+            // as a failed check (not sizeDisqualifiers' full-zero treatment — that's reserved for
+            // a CONFIRMED too-small lot, a stronger claim than "unknown"), same severity as any
+            // other missing-but-required field.
             checks.Add(new ViabilityCheckDto
             {
                 Label = "Frente del terreno",
-                Passed = null,
-                Detail = "No se pudo evaluar: el predio no tiene registrado su frente (metros de frente a la calle)."
+                Passed = false,
+                Detail = $"No se registró el frente del predio — se cuenta como no verificado (mínimo requerido: {criterion.MinFrontageMeters:0.#} m) hasta que se capture."
             });
         }
 
@@ -384,11 +391,15 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         }
         else
         {
+            // Same reasoning as the frontage branch above: MinLotSizeSqm is a hard minimum for
+            // every giro, so an unknown lot size counts as a failed check (not sizeDisqualifiers'
+            // full-zero treatment, reserved for a confirmed too-small lot) rather than being
+            // excluded from the ratio entirely.
             checks.Add(new ViabilityCheckDto
             {
                 Label = "Superficie del terreno",
-                Passed = null,
-                Detail = "No se pudo evaluar: el predio no tiene registrada su superficie."
+                Passed = false,
+                Detail = $"No se registró la superficie del predio — se cuenta como no verificado (mínimo requerido: {criterion.MinLotSizeSqm:0.#} m²) hasta que se capture."
             });
         }
 
