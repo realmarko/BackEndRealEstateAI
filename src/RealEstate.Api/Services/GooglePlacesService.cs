@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using RealEstate.Api.Extensions;
 
 namespace RealEstate.Api.Services;
 
@@ -95,7 +96,16 @@ public class GooglePlacesService : IGooglePlacesService
                 || !locationEl.TryGetProperty("longitude", out var lngEl))
                 continue;
 
-            results.Add(new DenueEstablishment(name, null, null, latEl.GetDouble(), lngEl.GetDouble()));
+            var placeLat = latEl.GetDouble();
+            var placeLng = lngEl.GetDouble();
+            // Text Search's locationBias is a soft ranking preference, not a hard radius filter —
+            // confirmed live, 2026-12-01: it returned branches over 2 km away for a 500 m search,
+            // which would have wrongly zeroed a business's score over "competition" nowhere near
+            // it. Same "prefilter, then cut by exact distance" discipline as every other radius
+            // search in this codebase (see GeoFactory.ApproxDegreeDelta's own comment).
+            if (GeoFactory.DistanceMeters(lat, lng, placeLat, placeLng) > radiusMeters) continue;
+
+            results.Add(new DenueEstablishment(name, null, null, placeLat, placeLng));
         }
         return results;
     }
