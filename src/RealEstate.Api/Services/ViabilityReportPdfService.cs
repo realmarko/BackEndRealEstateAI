@@ -71,9 +71,13 @@ public class ViabilityReportPdfService : IViabilityReportPdfService
                     {
                         column.Item().Element(c => ComposeNearbyRoads(c, analysis.NearbyRoads));
                     }
-                    if (analysis.TrafficGenerators.Count > 0)
+                    if (analysis.PoiProximity.Any(c => c.Disponible && c.Count1000m > 0))
                     {
-                        column.Item().Element(c => ComposeTrafficGenerators(c, analysis.TrafficGenerators));
+                        column.Item().Element(c => ComposePoiProximity(c, analysis.PoiProximity));
+                    }
+                    if (analysis.NearbyTransit.Count > 0)
+                    {
+                        column.Item().Element(c => ComposeNearbyTransit(c, analysis.NearbyTransit));
                     }
                     foreach (var business in ranked)
                     {
@@ -238,18 +242,44 @@ public class ViabilityReportPdfService : IViabilityReportPdfService
         });
     }
 
-    private static void ComposeTrafficGenerators(IContainer container, List<TrafficGeneratorDto> generators)
+    private static void ComposePoiProximity(IContainer container, List<PoiCategoryResultDto> categorias)
     {
         container.Border(1).BorderColor(Colors.Grey.Lighten2).Padding(10).Column(col =>
         {
-            col.Item().Text("Generadores de tráfico cercanos").FontSize(11).Bold().FontColor(Navy);
-            foreach (var generator in generators)
+            col.Item().Text("Qué hay cerca").FontSize(11).Bold().FontColor(Navy);
+            col.Item().PaddingTop(3).Row(row =>
+            {
+                row.RelativeItem(3).Text("Categoría").FontSize(8).SemiBold().FontColor(Colors.Grey.Darken2);
+                row.ConstantItem(55).AlignRight().Text("A 500 m").FontSize(8).SemiBold().FontColor(Colors.Grey.Darken2);
+                row.ConstantItem(55).AlignRight().Text("A 1000 m").FontSize(8).SemiBold().FontColor(Colors.Grey.Darken2);
+                row.RelativeItem(3).Text("Más cercano").FontSize(8).SemiBold().FontColor(Colors.Grey.Darken2);
+            });
+            foreach (var categoria in categorias.Where(c => c.Disponible && c.Count1000m > 0))
+            {
+                var nearest = categoria.Ejemplos.FirstOrDefault();
+                col.Item().PaddingTop(3).Row(row =>
+                {
+                    row.RelativeItem(3).Text(categoria.DisplayName).FontSize(9);
+                    row.ConstantItem(55).AlignRight().Text($"{categoria.Count500m}").FontSize(9);
+                    row.ConstantItem(55).AlignRight().Text($"{categoria.Count1000m}").FontSize(9);
+                    row.RelativeItem(3).Text(nearest is null ? "—" : $"{nearest.Name} ({nearest.DistanceMeters:N0} m)").FontSize(8).FontColor(Colors.Grey.Darken1);
+                });
+            }
+        });
+    }
+
+    private static void ComposeNearbyTransit(IContainer container, List<TrafficGeneratorDto> stops)
+    {
+        container.Border(1).BorderColor(Colors.Grey.Lighten2).Padding(10).Column(col =>
+        {
+            col.Item().Text("Transporte público cercano").FontSize(11).Bold().FontColor(Navy);
+            foreach (var stop in stops)
             {
                 col.Item().PaddingTop(3).Row(row =>
                 {
-                    row.RelativeItem(3).Text(generator.Name).FontSize(9);
-                    row.RelativeItem(2).Text(generator.Category).FontSize(9).FontColor(Colors.Grey.Darken1);
-                    row.ConstantItem(60).AlignRight().Text($"{generator.DistanceMeters:N0} m").FontSize(9);
+                    row.RelativeItem(3).Text(stop.Name).FontSize(9);
+                    row.RelativeItem(2).Text(stop.Category).FontSize(9).FontColor(Colors.Grey.Darken1);
+                    row.ConstantItem(60).AlignRight().Text($"{stop.DistanceMeters:N0} m").FontSize(9);
                 });
             }
         });

@@ -998,25 +998,32 @@ public class ListingsController : ControllerBase
     }
 
     // Mirrors the interactive viability-report page's own marker color scheme
-    // (viability-report-page.component.ts's CATEGORY_MARKER_COLORS) so the PDF's static map and
-    // the live page read as the same product, not two different visualizations of the same data.
-    private static readonly Dictionary<string, string> TrafficGeneratorMarkerColors = new()
+    // (viability-report-page.component.ts's CATEGORY_ICONS), keyed by PoiCategoryResultDto.Key
+    // (stable, unlike DisplayName) so the PDF's static map and the live page read as the same
+    // product, not two different visualizations of the same data.
+    private static readonly Dictionary<string, string> PoiCategoryMarkerColors = new()
     {
-        ["Escuela"] = "blue",
-        ["Centro comercial"] = "purple",
-        ["Hospital"] = "red",
-        ["Parada de autobús"] = "green",
-        ["Central de autobuses"] = "green",
-        ["Gasolinera"] = "yellow"
+        ["escuela"] = "blue",
+        ["centroComercial"] = "purple",
+        ["hospital"] = "red",
+        ["gasolinera"] = "yellow"
     };
+    private const string TransitMarkerColor = "green";
 
     private static List<StaticMapMarker> BuildMapMarkers(ViabilityAnalysisDto analysis)
     {
         var markers = new List<StaticMapMarker>();
-        foreach (var generator in analysis.TrafficGenerators)
+        foreach (var categoria in analysis.PoiProximity)
         {
-            var color = TrafficGeneratorMarkerColors.GetValueOrDefault(generator.Category, "gray");
-            markers.Add(new StaticMapMarker(generator.Lat, generator.Lng, color));
+            var color = PoiCategoryMarkerColors.GetValueOrDefault(categoria.Key, "gray");
+            foreach (var ejemplo in categoria.Ejemplos)
+            {
+                markers.Add(new StaticMapMarker(ejemplo.Lat, ejemplo.Lng, color));
+            }
+        }
+        foreach (var stop in analysis.NearbyTransit)
+        {
+            markers.Add(new StaticMapMarker(stop.Lat, stop.Lng, TransitMarkerColor));
         }
         foreach (var road in analysis.NearbyRoads)
         {

@@ -1736,6 +1736,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("text")
                         .HasColumnName("internal_notes");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latitude");
+
                     b.Property<bool?>("LibreGravamen")
                         .HasColumnType("boolean")
                         .HasColumnName("libre_gravamen");
@@ -1744,6 +1748,10 @@ namespace RealEstate.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("location");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("longitude");
 
                     b.Property<decimal?>("LotSizeSqm")
                         .HasColumnType("numeric")

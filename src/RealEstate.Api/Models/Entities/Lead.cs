@@ -56,4 +56,13 @@ public class Lead
     public LandTenureType? Regimen { get; set; }
     public bool? LibreGravamen { get; set; }
     public bool? UsoSueloCompatible { get; set; }
+
+    // Set by the admin pasting a Google Maps link into the ficha panel (LeadsController.SetLocation,
+    // resolved via IGoogleMapsLinkResolverService — same resolver ListingDraftParsingService already
+    // uses) — null until then, since this lead's own public form has no map picker (see Location's
+    // own comment). Needed for PoiProximityService's "qué hay cerca" radius search; unlike Listing's
+    // Latitude/Longitude, there's no GENERATED geography column here — a one-off per-lead lookup
+    // never needs the GIST index that powers Listing's map-viewport queries.
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
 }

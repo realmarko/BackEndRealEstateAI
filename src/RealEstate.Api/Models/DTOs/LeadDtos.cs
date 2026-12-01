@@ -45,6 +45,19 @@ public class LeadDto
     public string? Regimen { get; set; }
     public bool? LibreGravamen { get; set; }
     public bool? UsoSueloCompatible { get; set; }
+
+    // Null until an admin resolves a pasted Google Maps link via PUT /{id}/location — see Lead's
+    // own comment. Required for the "qué hay cerca" POI-proximity report (GET /{id}/poi-proximity).
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+}
+
+// PUT /api/leads/{id}/location (Admin) — resolves a pasted Google Maps share link (short or long,
+// same formats IGoogleMapsLinkResolverService already handles for ListingDraftParsingService) into
+// coordinates, since the public sell-land form has no map picker to capture them at submit time.
+public class LeadLocationUpdateDto
+{
+    [Required, MaxLength(2000)] public string MapsLink { get; set; } = string.Empty;
 }
 
 // PATCH /api/leads/{id} (Admin) — every field optional so the admin can move the status without

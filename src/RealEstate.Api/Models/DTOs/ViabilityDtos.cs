@@ -100,12 +100,18 @@ public class NearbyRoadDto
     public List<LatLngDto> Geometry { get; set; } = new();
 }
 
+// Two independent reuses: ResidentialAnalysisDto.NearbyAmenities (its own "is this a good place
+// to live" category search, unrelated to viability) and ViabilityAnalysisDto.NearbyTransit (public
+// transit stops near the point, via Overpass — the one "traffic generator" that never fit the
+// DENUE-category shape PoiCategoryResultDto now covers, so it kept its own named-list form instead
+// of being folded into PoiProximity).
 public class TrafficGeneratorDto
 {
     public string Name { get; set; } = string.Empty;
     public int DistanceMeters { get; set; }
-    // Human label for which search turned this up — "Escuela", "Centro comercial", "Transporte
-    // público" (see ViabilityAnalysisService.TrafficGeneratorSearches).
+    // Human label for which search turned this up — e.g. "Parada de autobús"/"Central de
+    // autobuses" for NearbyTransit (see ViabilityAnalysisService.FindTransitGeneratorsAsync), or
+    // ResidentialAnalysisService's own amenity categories.
     public string Category { get; set; } = string.Empty;
     public double Lat { get; set; }
     public double Lng { get; set; }
@@ -177,10 +183,17 @@ public class ViabilityAnalysisDto
     public double? SocioeconomicScore { get; set; }
     public bool PopulationDataAvailable { get; set; }
     public List<BusinessViabilityDto> Businesses { get; set; } = new();
-    // Nearby anchors (schools, malls, transit) a business would benefit from being close to —
-    // shared across every business type, unlike NearbyCompetitors which is per-type. See
-    // ViabilityAnalysisService.TrafficGeneratorSearches for what's searched.
-    public List<TrafficGeneratorDto> TrafficGenerators { get; set; } = new();
+    // "Qué hay cerca" — the same 500 m/1000 m DENUE-category breakdown as Lead's own
+    // GET /{id}/poi-proximity (PoiProximityService), shared across every business type unlike
+    // NearbyCompetitors which is per-type. Replaced the old TrafficGenerators field (2026-12-01):
+    // same DENUE categories, now one count table instead of a capped named list.
+    public List<PoiCategoryResultDto> PoiProximity { get; set; } = new();
+    // Public transit stops near the point (Overpass) — not DENUE-sourced, so it never fit
+    // PoiProximity's category-count shape; kept as its own named list (see TrafficGeneratorDto).
+    public List<TrafficGeneratorDto> NearbyTransit { get; set; } = new();
+    // True when the Overpass transit lookup itself failed — an empty NearbyTransit otherwise reads
+    // identically to "genuinely no transit stop nearby".
+    public bool TransitDataUnavailable { get; set; }
     // Real mapped highways/avenues near the point (OpenStreetMap), not just the listing's own
     // self-reported PrimaryVialidadType — see ViabilityAnalysisService.FindNearbyRoadsAsync.
     public List<NearbyRoadDto> NearbyRoads { get; set; } = new();
@@ -197,10 +210,6 @@ public class ViabilityAnalysisDto
     // than genuinely finding nothing — an empty NearbyRoads otherwise reads identically to "no
     // major roads nearby", which is what a 2026-10-18 Overpass outage was mistaken for a bug.
     public bool RoadsDataUnavailable { get; set; }
-    // Same distinction for TrafficGenerators: true when at least one of its sources (a DENUE
-    // category search or the Overpass transit search) failed, so the list may be incomplete
-    // rather than exhaustive.
-    public bool TrafficGeneratorsDataUnavailable { get; set; }
     // Real-time road-congestion snapshot from Google Routes API for the nearest major road found
     // above (NearbyRoads) — null when there's no nearby road with mapped geometry to measure, or
     // the lookup failed/is unconfigured (see TrafficDataUnavailable to tell those apart).

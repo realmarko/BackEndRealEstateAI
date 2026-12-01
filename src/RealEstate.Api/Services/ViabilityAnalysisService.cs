@@ -57,6 +57,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
     private readonly ApplicationDbContext _db;
     private readonly IDenueService _denueService;
+    private readonly IPoiProximityService _poiProximityService;
     private readonly IPopulationDensityService _populationDensityService;
     private readonly IRoadNetworkService _roadNetworkService;
     private readonly IGoogleTrafficService _googleTrafficService;
@@ -66,6 +67,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     public ViabilityAnalysisService(
         ApplicationDbContext db,
         IDenueService denueService,
+        IPoiProximityService poiProximityService,
         IPopulationDensityService populationDensityService,
         IRoadNetworkService roadNetworkService,
         IGoogleTrafficService googleTrafficService,
@@ -74,6 +76,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     {
         _db = db;
         _denueService = denueService;
+        _poiProximityService = poiProximityService;
         _populationDensityService = populationDensityService;
         _roadNetworkService = roadNetworkService;
         _googleTrafficService = googleTrafficService;
@@ -117,10 +120,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             _logger.LogWarning(ex, "Population-density lookup failed during viability analysis at {Lat},{Lng}", lat, lng);
         }
 
-        var trafficGeneratorsTask = FindTrafficGeneratorsAsync(lat, lng, cancellationToken);
+        var poiProximityTask = _poiProximityService.AnalizarAsync(lat, lng, cancellationToken);
+        var transitTask = FindTransitGeneratorsAsync(lat, lng, cancellationToken);
         var nearbyRoadsTask = FindNearbyRoadsAsync(lat, lng, cancellationToken);
         var nearbyFraccionamientosTask = FindNearbyFraccionamientosAsync(lat, lng, cancellationToken);
-        await Task.WhenAll(trafficGeneratorsTask, nearbyRoadsTask, nearbyFraccionamientosTask);
+        await Task.WhenAll(poiProximityTask, transitTask, nearbyRoadsTask, nearbyFraccionamientosTask);
         var nearbyFraccionamientos = nearbyFraccionamientosTask.Result;
 
         // Not run inside the Task.WhenAll above: FindNearbyFraccionamientosAsync already uses
@@ -131,7 +135,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         var nearbyInfrastructureProjects = await InfrastructureProjectProximity.FindNearbyAsync(_db, lat, lng, InfrastructureProjectProximity.DefaultRadiusMeters, cancellationToken);
         var nearbyTrafficCountStation = await TrafficCountStationProximity.FindNearestAsync(_db, lat, lng, TrafficCountStationProximity.DefaultRadiusMeters, cancellationToken);
 
-        var (trafficGenerators, trafficGeneratorsDataUnavailable, trafficGeneratorFailures) = trafficGeneratorsTask.Result;
+        var poiProximity = poiProximityTask.Result;
+        var (transit, transitFailure) = transitTask.Result;
         var (nearbyRoads, roadsDataUnavailable, roadsFailure) = nearbyRoadsTask.Result;
 
         // Logged one at a time, only now that every parallel branch above has finished — never
@@ -141,9 +146,13 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // for everything else; firing those writes concurrently throws ("a second operation was
         // started on this context instance before a previous operation completed"), which would
         // have silently dropped exactly the simultaneous-failure case this logging exists for.
-        foreach (var (section, error) in trafficGeneratorFailures)
+        // PoiProximity's own per-category failures are logged by PoiProximityService itself (via
+        // its own ILogger) rather than threaded back out here — each failed category is already
+        // self-documenting in the response (Disponible: false), unlike the old single aggregate
+        // flag this replaced.
+        if (transitFailure is { } transitError)
         {
-            await LogDataSourceFailureAsync(section, error);
+            await LogDataSourceFailureAsync("ViabilityAnalysis.Transit", transitError);
         }
         if (roadsFailure is { } roadsError)
         {
@@ -179,9 +188,10 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             PopulationDataAvailable = population is not null,
             PopulationInRadius = population?.Population,
             SocioeconomicScore = population?.SocioeconomicScore,
-            TrafficGenerators = trafficGenerators,
+            PoiProximity = poiProximity,
+            NearbyTransit = transit,
+            TransitDataUnavailable = transitFailure is not null,
             NearbyRoads = nearbyRoads,
-            TrafficGeneratorsDataUnavailable = trafficGeneratorsDataUnavailable,
             RoadsDataUnavailable = roadsDataUnavailable,
             TrafficCongestionLevel = trafficCondition?.Level,
             TrafficCongestionRoadName = trafficCondition is not null ? (trafficRoad!.Name ?? trafficRoad.Classification) : null,
@@ -216,91 +226,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         return result;
     }
 
-    // Nearby anchors a business benefits from being close to, regardless of its own giro — a
-    // school, a mall, a hospital all pull in foot/vehicle traffic. Sourced from DENUE (same
-    // registry as the competitor checks) rather than Google Places, so this needs no extra
-    // credential and shares DenueService's own 24h cache.
-    private static readonly (string SearchTerm, string Category, int RadiusMeters)[] TrafficGeneratorSearches =
-    {
-        ("escuela", "Escuela", 1000),
-        ("centro comercial", "Centro comercial", 1500),
-        ("hospital", "Hospital", 1500),
-        ("gasolinera", "Gasolinera", 1500),
-        ("iglesia", "Templo", 1000),
-        // Grouped under one shared category (not six) — these are all small, walkable neighborhood
-        // generators a giro like Tiendas 3B cares about collectively ("centros de colonia"), not
-        // individually; MaxTrafficGeneratorsPerCategory below already caps how many of them show on
-        // the map regardless of how many of these six searches happen to turn up a match. A smaller
-        // radius than the anchors above since this is specifically about the lot's immediate
-        // walkable vicinity, not a zone-wide amenity.
-        ("mercado", "Comercio de barrio", 600),
-        ("panadería", "Comercio de barrio", 600),
-        ("carnicería", "Comercio de barrio", 600),
-        ("verdulería", "Comercio de barrio", 600),
-        ("tortillería", "Comercio de barrio", 600),
-        ("estética", "Comercio de barrio", 600)
-    };
-    // Per category, not a flat overall cap — otherwise an area with several nearby schools and
-    // no mall/hospital in range would show 5 schools and nothing else, which reads as "we only
-    // check for schools" rather than "nothing else was found nearby" (reported directly by the
-    // user, 2026-10-18).
-    private const int MaxTrafficGeneratorsPerCategory = 2;
-
-    private async Task<(List<TrafficGeneratorDto> Generators, bool DataUnavailable, List<(string Section, Exception Error)> Failures)> FindTrafficGeneratorsAsync(double lat, double lng, CancellationToken cancellationToken)
-    {
-        var searches = TrafficGeneratorSearches.Select(async s =>
-        {
-            try
-            {
-                var establishments = await _denueService.ListNearbyAsync(s.SearchTerm, lat, lng, s.RadiusMeters, cancellationToken);
-                // Not capped here: several search terms can share one Category (e.g. "Comercio de
-                // barrio" — mercado/panadería/carnicería/...), so the per-category cap has to apply
-                // once, after every term's results are combined below — not per search term, which
-                // would let a shared category show up to MaxTrafficGeneratorsPerCategory × however
-                // many terms map to it.
-                var generators = establishments
-                    .Select(e => new TrafficGeneratorDto
-                    {
-                        Name = e.Name,
-                        DistanceMeters = (int)Math.Round(GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)),
-                        Category = s.Category,
-                        Lat = e.Lat,
-                        Lng = e.Lng
-                    });
-                return (Generators: generators, Error: (Exception?)null, Section: $"ViabilityAnalysis.TrafficGenerators.{s.Category}");
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-            {
-                _logger.LogWarning(ex, "DENUE traffic-generator lookup failed for {Category} at {Lat},{Lng}", s.Category, lat, lng);
-                return (Generators: Enumerable.Empty<TrafficGeneratorDto>(), Error: (Exception?)ex, Section: $"ViabilityAnalysis.TrafficGenerators.{s.Category}");
-            }
-        });
-
-        var denueResults = await Task.WhenAll(searches);
-        var (transit, transitFailure) = await FindTransitGeneratorsAsync(lat, lng, cancellationToken);
-        // The one place the per-category cap is actually applied — after every DENUE search term
-        // and the transit search are combined, so a category fed by several search terms (see
-        // TrafficGeneratorSearches's "Comercio de barrio" group) is capped the same as one fed by
-        // a single term.
-        var combined = denueResults.SelectMany(r => r.Generators).Concat(transit)
-            .GroupBy(g => g.Category)
-            .SelectMany(g => g.OrderBy(x => x.DistanceMeters).Take(MaxTrafficGeneratorsPerCategory))
-            .OrderBy(g => g.DistanceMeters)
-            .ToList();
-
-        var failures = denueResults
-            .Where(r => r.Error is not null)
-            .Select(r => (r.Section, r.Error!))
-            .ToList();
-        if (transitFailure is { } transitError)
-        {
-            failures.Add(("ViabilityAnalysis.TrafficGenerators.Transit", transitError));
-        }
-
-        return (combined, failures.Count > 0, failures);
-    }
-
     private const int TransitSearchRadiusMeters = 800;
+    // Per classification (e.g. "Parada de autobús" vs. "Central de autobuses"), same reasoning as
+    // the old combined TrafficGenerators cap this replaced — a stretch of road with many bus stops
+    // shouldn't crowd out every other category on the map.
+    private const int MaxTransitPerClassification = 2;
 
     private async Task<(List<TrafficGeneratorDto> Generators, Exception? Error)> FindTransitGeneratorsAsync(double lat, double lng, CancellationToken cancellationToken)
     {
@@ -316,6 +246,9 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     Lat = t.Lat,
                     Lng = t.Lng
                 })
+                .GroupBy(g => g.Category)
+                .SelectMany(g => g.OrderBy(x => x.DistanceMeters).Take(MaxTransitPerClassification))
+                .OrderBy(g => g.DistanceMeters)
                 .ToList();
             return (generators, null);
         }

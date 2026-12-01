@@ -25,19 +25,25 @@ public class LeadsController : ControllerBase
     private readonly LeadsOptions _options;
     private readonly ILogger<LeadsController> _logger;
     private readonly IEvaluacionCadenasService _evaluacionCadenasService;
+    private readonly IGoogleMapsLinkResolverService _mapsLinkResolverService;
+    private readonly IPoiProximityService _poiProximityService;
 
     public LeadsController(
         ApplicationDbContext db,
         IEmailService emailService,
         IOptions<LeadsOptions> options,
         ILogger<LeadsController> logger,
-        IEvaluacionCadenasService evaluacionCadenasService)
+        IEvaluacionCadenasService evaluacionCadenasService,
+        IGoogleMapsLinkResolverService mapsLinkResolverService,
+        IPoiProximityService poiProximityService)
     {
         _db = db;
         _emailService = emailService;
         _options = options.Value;
         _logger = logger;
         _evaluacionCadenasService = evaluacionCadenasService;
+        _mapsLinkResolverService = mapsLinkResolverService;
+        _poiProximityService = poiProximityService;
     }
 
     // POST /api/leads/sellers — the "Vende tu terreno a cadenas comerciales" landing page's form.
@@ -156,7 +162,9 @@ public class LeadsController : ControllerBase
                 NumVialidadesPrincipales = l.NumVialidadesPrincipales,
                 Regimen = l.Regimen == null ? null : l.Regimen.Value.ToString(),
                 LibreGravamen = l.LibreGravamen,
-                UsoSueloCompatible = l.UsoSueloCompatible
+                UsoSueloCompatible = l.UsoSueloCompatible,
+                Latitude = l.Latitude,
+                Longitude = l.Longitude
             })
             .ToListAsync();
 
@@ -192,6 +200,52 @@ public class LeadsController : ControllerBase
         await _db.SaveChangesAsync();
 
         return Ok(ToDto(lead));
+    }
+
+    // PUT /api/leads/{id}/location — resolves a pasted Google Maps link into Lead.Latitude/
+    // Longitude (see LeadLocationUpdateDto's own comment on why this is a separate endpoint from
+    // the whole-form PATCH above: a bad/unresolvable link needs its own clear error, not to fail
+    // silently alongside unrelated ficha fields).
+    [HttpPut("{id:guid}/location")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<LeadDto>> SetLocation(Guid id, LeadLocationUpdateDto dto, CancellationToken cancellationToken)
+    {
+        var lead = await _db.Leads.FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
+        if (lead is null) return NotFound();
+
+        var resolution = await _mapsLinkResolverService.TryResolveAsync(dto.MapsLink, cancellationToken);
+        if (resolution.Coordinates is null)
+        {
+            return BadRequest(new
+            {
+                message = resolution.LinkFound
+                    ? "No se pudieron leer coordenadas de ese link de Google Maps."
+                    : "Pega un link de Google Maps válido (ej. https://maps.app.goo.gl/...)."
+            });
+        }
+
+        lead.Latitude = resolution.Coordinates.Lat;
+        lead.Longitude = resolution.Coordinates.Lng;
+        lead.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(ToDto(lead));
+    }
+
+    // GET /api/leads/{id}/poi-proximity — "qué hay cerca" anchor-business counts at 500 m/1000 m
+    // around the lead's resolved location (see PoiProximityService). Requires SetLocation above to
+    // have run first; a lead with no coordinates yet gets a clear 400, not a confusing empty report.
+    [HttpGet("{id:guid}/poi-proximity")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<List<PoiCategoryResultDto>>> PoiProximity(Guid id, CancellationToken cancellationToken)
+    {
+        var lead = await _db.Leads.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
+        if (lead is null) return NotFound();
+        if (lead.Latitude is null || lead.Longitude is null)
+            return BadRequest(new { message = "Este lead no tiene ubicación capturada. Pega un link de Google Maps primero." });
+
+        var result = await _poiProximityService.AnalizarAsync(lead.Latitude.Value, lead.Longitude.Value, cancellationToken);
+        return Ok(result);
     }
 
     // GET /api/leads/{id}/evaluaciones — "cumple mínimos" breakdown per active Cadena, computed
@@ -232,7 +286,9 @@ public class LeadsController : ControllerBase
         NumVialidadesPrincipales = lead.NumVialidadesPrincipales,
         Regimen = lead.Regimen?.ToString(),
         LibreGravamen = lead.LibreGravamen,
-        UsoSueloCompatible = lead.UsoSueloCompatible
+        UsoSueloCompatible = lead.UsoSueloCompatible,
+        Latitude = lead.Latitude,
+        Longitude = lead.Longitude
     };
 
     private static string StripControlCharacters(string value) =>
