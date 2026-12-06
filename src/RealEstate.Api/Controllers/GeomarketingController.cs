@@ -28,6 +28,12 @@ public class GeomarketingController : ControllerBase
     // for anyone who finds the URL, not just the map feature this exists for.
     private static readonly HashSet<string> AllowedSearchTerms = new(StringComparer.OrdinalIgnoreCase) { "farmacia", "gimnasio", "oxxo", "gasolinera" };
 
+    // v1 of the "mapa de oportunidad" only — BusinessTypeCriteria.Key values, not DENUE search
+    // terms (see GetOportunidad, which looks up the row for the DenueSearchTerm/DisplayName).
+    // Same reasoning as AllowedSearchTerms: an unchecked caller-supplied giro would turn this
+    // into an open DENUE search proxy. Scoped to the spec's own Fase 1 giros (sección 10).
+    private static readonly HashSet<string> AllowedOportunidadGiros = new(StringComparer.OrdinalIgnoreCase) { "convenience_store", "pharmacy", "gas_station" };
+
     private static readonly GeoJsonWriter GeoJsonWriter = new();
 
     // Static reference data (states never change at all; the municipality catalog only grows
@@ -40,6 +46,7 @@ public class GeomarketingController : ControllerBase
     private readonly IDenueService _denueService;
     private readonly IPopulationDensityService _populationDensityService;
     private readonly IAppreciationPotentialService _appreciationPotentialService;
+    private readonly IOportunidadService _oportunidadService;
     private readonly ApplicationDbContext _db;
     private readonly IMemoryCache _cache;
     private readonly ILogger<GeomarketingController> _logger;
@@ -48,6 +55,7 @@ public class GeomarketingController : ControllerBase
         IDenueService denueService,
         IPopulationDensityService populationDensityService,
         IAppreciationPotentialService appreciationPotentialService,
+        IOportunidadService oportunidadService,
         ApplicationDbContext db,
         IMemoryCache cache,
         ILogger<GeomarketingController> logger)
@@ -55,6 +63,7 @@ public class GeomarketingController : ControllerBase
         _denueService = denueService;
         _populationDensityService = populationDensityService;
         _appreciationPotentialService = appreciationPotentialService;
+        _oportunidadService = oportunidadService;
         _db = db;
         _cache = cache;
         _logger = logger;
@@ -575,6 +584,75 @@ public class GeomarketingController : ControllerBase
         {
             _logger.LogWarning(ex, "Appreciation-potential scoring failed for AGEB {Cvegeo}", ageb.Cvegeo);
             return new AppreciationPotentialDto { Cvegeo = ageb.Cvegeo, Score = null, Explanations = new List<string>() };
+        }
+    }
+
+    // Same per-AGEB cap as appreciation-potential — OportunidadService's own per-AGEB cost (one
+    // AgebNeighborhood lookup plus one DENUE call) is comparable in shape, not identical, so this
+    // stays its own constant instead of reusing MaxAppreciationPotentialAgebs.
+    private const int MaxOportunidadAgebs = 16;
+
+    // GET /api/geomarketing/oportunidad?giro=convenience_store&swLat=&swLng=&neLat=&neLng= —
+    // "mapa de oportunidad" v1 (ver el plan aprobado): habitantes por tienda del giro en un radio
+    // de 1 km alrededor de cada AGEB del viewport, con percentil calculado DENTRO del viewport
+    // visible (no city-wide — ver OportunidadService). Mismo policy de rate-limit que
+    // competitor-density/appreciation-potential: cada AGEB dispara una llamada DENUE real.
+    [HttpGet("oportunidad")]
+    [EnableRateLimiting("geomarketing")]
+    public async Task<ActionResult<List<OportunidadDto>>> GetOportunidad(
+        [FromQuery] string giro,
+        [FromQuery] double swLat,
+        [FromQuery] double swLng,
+        [FromQuery] double neLat,
+        [FromQuery] double neLng,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(giro) || !AllowedOportunidadGiros.Contains(giro))
+            return BadRequest(new { message = "giro is not a supported business category for the opportunity map." });
+        if (!GeoValidation.IsValidLat(swLat)) return BadRequest(new { message = "swLat must be a finite number between -90 and 90." });
+        if (!GeoValidation.IsValidLat(neLat)) return BadRequest(new { message = "neLat must be a finite number between -90 and 90." });
+        if (!GeoValidation.IsValidLng(swLng)) return BadRequest(new { message = "swLng must be a finite number between -180 and 180." });
+        if (!GeoValidation.IsValidLng(neLng)) return BadRequest(new { message = "neLng must be a finite number between -180 and 180." });
+        if (swLat >= neLat) return BadRequest(new { message = "swLat must be less than neLat." });
+        if (swLng >= neLng) return BadRequest(new { message = "swLng must be less than neLng." });
+        if (neLat - swLat > MaxAgebBoundsSpanDegrees || neLng - swLng > MaxAgebBoundsSpanDegrees)
+            return BadRequest(new { message = $"Bounding box must not exceed {MaxAgebBoundsSpanDegrees} degrees in either dimension." });
+
+        var giroCriteria = await _db.BusinessTypeCriteria.AsNoTracking()
+            .FirstOrDefaultAsync(b => b.Key == giro, cancellationToken);
+        if (giroCriteria is null)
+            return BadRequest(new { message = "giro is not a supported business category for the opportunity map." });
+
+        var bbox = GeoFactory.CreateBoundingBox(swLat, swLng, neLat, neLng);
+
+        try
+        {
+            var agebs = await _db.AgebPopulations.AsNoTracking()
+                .Where(a => a.Boundary.Intersects(bbox))
+                .ToListAsync(cancellationToken);
+
+            if (agebs.Count > MaxOportunidadAgebs)
+                return BadRequest(new { message = $"Too many census zones in view ({agebs.Count}) — zoom in further to use the opportunity-map layer (max {MaxOportunidadAgebs})." });
+
+            var scores = await _oportunidadService.AnalyzeAsync(agebs, giroCriteria, cancellationToken);
+
+            var result = agebs.Select((a, i) => new OportunidadDto
+            {
+                Cvegeo = a.Cvegeo,
+                Boundary = ToGeoJsonElement(a.Boundary),
+                Puntaje = scores[i].Puntaje,
+                Confianza = scores[i].Confianza,
+                PoblacionVecindad = scores[i].PoblacionVecindad,
+                OfertaVecindad = scores[i].OfertaVecindad,
+                Explanation = scores[i].Explanation
+            }).ToList();
+
+            return Ok(result);
+        }
+        catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
+        {
+            _logger.LogError(ex, "Failed to compute oportunidad in bounds {SwLat},{SwLng} - {NeLat},{NeLng}", swLat, swLng, neLat, neLng);
+            return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Could not load opportunity data right now." });
         }
     }
 }

@@ -186,29 +186,12 @@ public class AppreciationPotentialService : IAppreciationPotentialService
     {
         if (ageb.SocioeconomicScore is not { } ownScore) return;
 
-        // A bbox-around-the-centroid prefilter only, same role as the one in
-        // AddNewDevelopmentSignalAsync — the actual "within NeighborAgebRadiusMeters" cut below
-        // is centroid-to-centroid distance, not Boundary.Intersects(bbox). Testing a neighbor's
-        // (possibly large/irregular) polygon against a small box around THIS AGEB's centroid can
-        // both miss a true neighbor whose own centroid sits further than its polygon's nearest
-        // edge, and catch an unrelated AGEB via a distant protrusion of its shape.
-        var (latDelta, lngDelta) = GeoFactory.ApproxDegreeDelta(lat, NeighborAgebRadiusMeters);
-        var bbox = GeoFactory.CreateBoundingBox(lat - latDelta, lng - lngDelta, lat + latDelta, lng + lngDelta);
+        // Shared with OportunidadService's own "población de vecindad" — see AgebNeighborhood's
+        // own comment for why the bbox prefilter is centroid-to-centroid, not polygon-to-bbox.
+        var nearby = await AgebNeighborhood.FindNearbyAsync(db, lat, lng, NeighborAgebRadiusMeters, ageb.Cvegeo, cancellationToken);
 
-        // Boundary materialized (not Select-projected to .Centroid) because NetTopologySuite's
-        // Centroid isn't one of the spatial members Npgsql translates to SQL — same reason
-        // GeomarketingController.GetCompetitorDensity computes centroids in memory, after
-        // ToListAsync, rather than inside the query.
-        var candidates = await db.AgebPopulations.AsNoTracking()
-            .Where(a => a.Cvegeo != ageb.Cvegeo)
-            .Where(a => a.Boundary.Intersects(bbox))
-            .Where(a => a.SocioeconomicScore != null)
-            .Select(a => new { a.SocioeconomicScore, a.Boundary })
-            .ToListAsync(cancellationToken);
-
-        var neighborScores = candidates
-            .Select(a => new { a.SocioeconomicScore, Centroid = a.Boundary.Centroid })
-            .Where(a => GeoFactory.DistanceMeters(lat, lng, a.Centroid.Y, a.Centroid.X) <= NeighborAgebRadiusMeters)
+        var neighborScores = nearby
+            .Where(a => a.SocioeconomicScore is not null)
             .Select(a => a.SocioeconomicScore!.Value)
             .ToList();
 

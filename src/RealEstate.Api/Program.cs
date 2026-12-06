@@ -100,6 +100,9 @@ builder.Services.AddHttpClient<IRoadNetworkService, OverpassRoadNetworkService>(
 builder.Services.AddScoped<IViabilityAnalysisService, ViabilityAnalysisService>();
 // /map's "potencial de plusvalía" layer — reuses IRoadNetworkService above, no extra HttpClient.
 builder.Services.AddScoped<IAppreciationPotentialService, AppreciationPotentialService>();
+// /map's "mapa de oportunidad" layer (Fase 1) — reuses IDenueService and AgebNeighborhood above,
+// no extra HttpClient.
+builder.Services.AddScoped<IOportunidadService, OportunidadService>();
 builder.Services.AddScoped<IViabilityReportPdfService, ViabilityReportPdfService>();
 // House/apartment counterpart to the viability analysis above — reuses the same
 // IPopulationDensityService/IAppreciationPotentialService, no new HttpClient needed.

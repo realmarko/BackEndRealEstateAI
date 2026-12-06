@@ -61,6 +61,26 @@ public class AppreciationPotentialDto
     public List<string> Explanations { get; set; } = new();
 }
 
+public class OportunidadDto
+{
+    public string Cvegeo { get; set; } = string.Empty;
+    public JsonElement Boundary { get; set; }
+
+    // Percentile (0-100) of this AGEB's "habitantes por tienda" ratio AMONG the AGEBs in the
+    // current viewport only — not a city-wide percentile (see OportunidadService's own comment
+    // on why v1 doesn't have one). Null when this AGEB had no neighbor population to rank with.
+    public double? Puntaje { get; set; }
+
+    // 0-100: how much to trust Puntaje for this AGEB — lower when few neighbor AGEBs contributed
+    // population, or when the DENUE lookup for this AGEB's own oferta failed.
+    public double? Confianza { get; set; }
+
+    public int? PoblacionVecindad { get; set; }
+    public int? OfertaVecindad { get; set; }
+
+    public string Explanation { get; set; } = string.Empty;
+}
+
 // Single-point counterpart to AppreciationPotentialDto — same Score/Explanations, no
 // Cvegeo/Boundary (the caller already knows which point it asked about, and a full AGEB polygon
 // is wasted payload for a single-property lookup like the comparison page).

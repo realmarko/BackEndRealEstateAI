@@ -1,0 +1,46 @@
+using Microsoft.EntityFrameworkCore;
+using RealEstate.Api.Data;
+using RealEstate.Api.Extensions;
+
+namespace RealEstate.Api.Services;
+
+// One AGEB within radiusMeters of a point, centroid-to-centroid — Population/SocioeconomicScore
+// carried along so a caller never needs a second round trip for either.
+public record NearbyAgeb(string Cvegeo, int Population, double? SocioeconomicScore, double DistanceMeters);
+
+// Shared by AppreciationPotentialService (its own "socioeconomic convergence" signal) and
+// OportunidadService ("población de vecindad" for the mapa de oportunidad) — both need "AGEBs
+// within radiusMeters of a point", extracted here instead of each keeping its own copy of the
+// same bbox-prefilter-then-exact-distance shape every other *Proximity helper in this codebase
+// already uses (see FraccionamientoProximity, InfrastructureProjectProximity).
+public static class AgebNeighborhood
+{
+    // excludeCvegeo lets a caller already standing on one AGEB ask for its neighbors without
+    // that AGEB answering its own query (AppreciationPotentialService's own use) — null when the
+    // caller has no single "home" AGEB to exclude (OportunidadService scores several AGEBs in one
+    // request, each as its own centroid, none of which should exclude itself from a DIFFERENT
+    // AGEB's neighbor search).
+    public static async Task<List<NearbyAgeb>> FindNearbyAsync(
+        ApplicationDbContext db, double lat, double lng, double radiusMeters, string? excludeCvegeo, CancellationToken cancellationToken = default)
+    {
+        var (latDelta, lngDelta) = GeoFactory.ApproxDegreeDelta(lat, radiusMeters);
+        var bbox = GeoFactory.CreateBoundingBox(lat - latDelta, lng - lngDelta, lat + latDelta, lng + lngDelta);
+
+        var query = db.AgebPopulations.AsNoTracking().Where(a => a.Boundary.Intersects(bbox));
+        if (excludeCvegeo is not null) query = query.Where(a => a.Cvegeo != excludeCvegeo);
+
+        // Boundary materialized (not Select-projected to .Centroid) because NetTopologySuite's
+        // Centroid isn't one of the spatial members Npgsql translates to SQL — same reason
+        // GeomarketingController's own AGEB endpoints compute centroids in memory, after
+        // ToListAsync, rather than inside the query.
+        var candidates = await query
+            .Select(a => new { a.Cvegeo, a.Population, a.SocioeconomicScore, a.Boundary })
+            .ToListAsync(cancellationToken);
+
+        return candidates
+            .Select(a => new NearbyAgeb(a.Cvegeo, a.Population, a.SocioeconomicScore, GeoFactory.DistanceMeters(lat, lng, a.Boundary.Centroid.Y, a.Boundary.Centroid.X)))
+            .Where(a => a.DistanceMeters <= radiusMeters)
+            .OrderBy(a => a.DistanceMeters)
+            .ToList();
+    }
+}
