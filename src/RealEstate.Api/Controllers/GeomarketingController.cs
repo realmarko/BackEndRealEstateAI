@@ -28,12 +28,6 @@ public class GeomarketingController : ControllerBase
     // for anyone who finds the URL, not just the map feature this exists for.
     private static readonly HashSet<string> AllowedSearchTerms = new(StringComparer.OrdinalIgnoreCase) { "farmacia", "gimnasio", "oxxo", "gasolinera" };
 
-    // v1 of the "mapa de oportunidad" only — BusinessTypeCriteria.Key values, not DENUE search
-    // terms (see GetOportunidad, which looks up the row for the DenueSearchTerm/DisplayName).
-    // Same reasoning as AllowedSearchTerms: an unchecked caller-supplied giro would turn this
-    // into an open DENUE search proxy. Scoped to the spec's own Fase 1 giros (sección 10).
-    private static readonly HashSet<string> AllowedOportunidadGiros = new(StringComparer.OrdinalIgnoreCase) { "convenience_store", "pharmacy", "gas_station" };
-
     private static readonly GeoJsonWriter GeoJsonWriter = new();
 
     // Static reference data (states never change at all; the municipality catalog only grows
@@ -607,7 +601,7 @@ public class GeomarketingController : ControllerBase
         [FromQuery] double neLng,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(giro) || !AllowedOportunidadGiros.Contains(giro))
+        if (string.IsNullOrWhiteSpace(giro))
             return BadRequest(new { message = "giro is not a supported business category for the opportunity map." });
         if (!GeoValidation.IsValidLat(swLat)) return BadRequest(new { message = "swLat must be a finite number between -90 and 90." });
         if (!GeoValidation.IsValidLat(neLat)) return BadRequest(new { message = "neLat must be a finite number between -90 and 90." });
@@ -618,6 +612,10 @@ public class GeomarketingController : ControllerBase
         if (neLat - swLat > MaxAgebBoundsSpanDegrees || neLng - swLng > MaxAgebBoundsSpanDegrees)
             return BadRequest(new { message = $"Bounding box must not exceed {MaxAgebBoundsSpanDegrees} degrees in either dimension." });
 
+        // This lookup IS the giro whitelist (same reasoning as AllowedSearchTerms above): the DENUE
+        // search term that reaches IDenueService is giroCriteria.DenueSearchTerm, our own catalog's
+        // value, never the caller's raw `giro` string — so every giro in business_type_criteria is
+        // safe to expose here, not just the Fase 1 trio this endpoint originally launched with.
         var giroCriteria = await _db.BusinessTypeCriteria.AsNoTracking()
             .FirstOrDefaultAsync(b => b.Key == giro, cancellationToken);
         if (giroCriteria is null)
