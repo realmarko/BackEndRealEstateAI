@@ -717,8 +717,8 @@ namespace RealEstate.Api.Migrations
                             DisplayName = "Casa Unifamiliar",
                             Key = "single_family_house",
                             MinFrontageMeters = 7.0,
-                            MinLotSizeSqm = 120.0,
-                            Notes = "Estimación; dimensiones de mercado típicas para una casa unifamiliar de clase media, sin restricción de precio/ingreso (a diferencia de \"Casa de Interés Social\"). Verificar contra el reglamento municipal específico.",
+                            MinLotSizeSqm = 40.0,
+                            Notes = "40 m² por indicación directa del usuario (2026-12-01), reemplazando la estimación anterior de 120 m².",
                             PrefersHighTraffic = false,
                             PrefersPrimaryRoadAccess = true
                         },

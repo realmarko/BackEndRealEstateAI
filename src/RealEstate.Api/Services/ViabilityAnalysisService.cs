@@ -350,18 +350,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         }
         else
         {
-            // Unlike most "missing data" branches in this method, frontage has a hard minimum
-            // for every giro (BusinessTypeCriteria.MinFrontageMeters is non-nullable) — claiming
-            // a listing is viable for a giro that needs 20 m of frontage without knowing whether
-            // it even HAS 20 m would be actively misleading, not just incomplete. So this counts
-            // as a failed check (not sizeDisqualifiers' full-zero treatment — that's reserved for
-            // a CONFIRMED too-small lot, a stronger claim than "unknown"), same severity as any
-            // other missing-but-required field.
             checks.Add(new ViabilityCheckDto
             {
                 Label = "Frente del terreno",
-                Passed = false,
-                Detail = $"No se registró el frente del predio — se cuenta como no verificado (mínimo requerido: {criterion.MinFrontageMeters:0.#} m) hasta que se capture."
+                Passed = null,
+                Detail = "No se pudo evaluar: el predio no tiene registrado su frente (metros de frente a la calle)."
             });
         }
 
@@ -394,15 +387,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         }
         else
         {
-            // Same reasoning as the frontage branch above: MinLotSizeSqm is a hard minimum for
-            // every giro, so an unknown lot size counts as a failed check (not sizeDisqualifiers'
-            // full-zero treatment, reserved for a confirmed too-small lot) rather than being
-            // excluded from the ratio entirely.
             checks.Add(new ViabilityCheckDto
             {
                 Label = "Superficie del terreno",
-                Passed = false,
-                Detail = $"No se registró la superficie del predio — se cuenta como no verificado (mínimo requerido: {criterion.MinLotSizeSqm:0.#} m²) hasta que se capture."
+                Passed = null,
+                Detail = "No se pudo evaluar: el predio no tiene registrada su superficie."
             });
         }
 
@@ -909,8 +898,13 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     }
                 }
 
+                // Informational only (added to informationalChecks, not checks) — shown so a
+                // reader can see whether there's already competition nearby, but it never affects
+                // the score: this is proximity, not a hard requirement the way frontage/lot size
+                // are, and the business decided real-world competitive dynamics aren't something
+                // this report should claim to score.
                 var passed = establishments.Count == 0;
-                checks.Add(new ViabilityCheckDto
+                informationalChecks.Add(new ViabilityCheckDto
                 {
                     Label = "Competencia directa",
                     Passed = passed,
@@ -927,7 +921,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
             {
                 _logger.LogWarning(ex, "DENUE competitor lookup failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
-                checks.Add(new ViabilityCheckDto
+                informationalChecks.Add(new ViabilityCheckDto
                 {
                     Label = "Competencia directa",
                     Passed = null,

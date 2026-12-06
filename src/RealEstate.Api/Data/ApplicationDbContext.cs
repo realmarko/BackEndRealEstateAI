@@ -196,7 +196,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
                 // Regular single-family house (not income/price-restricted like the row above) —
                 // same "one lot, one house" evaluation, just with typical market-rate dimensions
                 // instead of the compact interés social range.
-                new BusinessTypeCriteria { Id = 15, Key = "single_family_house", DisplayName = "Casa Unifamiliar", DenueSearchTerm = "fraccionadora", GooglePlacesType = null, MinFrontageMeters = 7, MinLotSizeSqm = 120, PrefersPrimaryRoadAccess = true, PrefersHighTraffic = false, AcceptableLandUseCategories = "Residencial,Urbano,Urbanizable", Notes = "Estimación; dimensiones de mercado típicas para una casa unifamiliar de clase media, sin restricción de precio/ingreso (a diferencia de \"Casa de Interés Social\"). Verificar contra el reglamento municipal específico." },
+                new BusinessTypeCriteria { Id = 15, Key = "single_family_house", DisplayName = "Casa Unifamiliar", DenueSearchTerm = "fraccionadora", GooglePlacesType = null, MinFrontageMeters = 7, MinLotSizeSqm = 40, PrefersPrimaryRoadAccess = true, PrefersHighTraffic = false, AcceptableLandUseCategories = "Residencial,Urbano,Urbanizable", Notes = "40 m² por indicación directa del usuario (2026-12-01), reemplazando la estimación anterior de 120 m²." },
                 // Deliberately generic — unlike the specialized retail rows elsewhere in this
                 // catalog (pharmacy, gas station, etc.), this is "any small commercial storefront"
                 // with no assumed giro, so no DENUE competitor check (there's no single search
