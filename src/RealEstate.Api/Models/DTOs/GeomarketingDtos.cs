@@ -115,6 +115,27 @@ public class OportunidadDto
     public string Explanation { get; set; } = string.Empty;
 }
 
+// One row of "modo prospección" — GeomarketingController.GetOportunidadProspeccion's ranked,
+// filterable, paginated list over the same precomputed OportunidadScore data as OportunidadDto's
+// region-wide branch and ExportOportunidad's CSV, just without a polygon (a list row never needs
+// the full boundary — Lat/Lng is the AGEB's centroid, enough for a "ver en mapa" deep link).
+public class OportunidadProspeccionRowDto
+{
+    public string Cvegeo { get; set; } = string.Empty;
+    public string Municipio { get; set; } = string.Empty;
+    public double Lat { get; set; }
+    public double Lng { get; set; }
+    public double? Puntaje { get; set; }
+    public double? Confianza { get; set; }
+    public double? DemandaPercentil { get; set; }
+    public double? VialidadScore { get; set; }
+    public int? PoblacionVecindad { get; set; }
+    public int? OfertaVecindad { get; set; }
+    public int? OfertaEnPoligono { get; set; }
+    public double? HuffCapturedDemand { get; set; }
+    public string Explanation { get; set; } = string.Empty;
+}
+
 // The tunable knobs behind Puntaje/Huff — see OportunidadSettings' own comments for what each one
 // does. Read-only for anonymous visitors (GeomarketingController.GetOportunidadSettings, same
 // "powers a live calculation, so it's not a secret" reasoning as BusinessTypeCriteriaController's

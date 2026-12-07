@@ -660,6 +660,28 @@ public class GeomarketingController : ControllerBase
         UpdatedAt = s.UpdatedAt
     };
 
+    // Shared by ExportOportunidad and GetOportunidadProspeccion — both need "this AGEB's centroid
+    // and which municipio it falls in" for a list of Cvegeos, not just one. Loads every
+    // MunicipalBoundary once (a few hundred rows) and matches via Contains() in memory, cheaper
+    // than one spatial query per AGEB (same bulk-prefilter-then-exact-check reasoning as every
+    // other such pattern in this codebase). Default tuple (both null) for a Cvegeo with no
+    // matching AgebPopulation row.
+    private async Task<Dictionary<string, (Point? Centroid, string? Municipio)>> ResolveAgebLocationsAsync(List<string> cvegeos, CancellationToken cancellationToken)
+    {
+        var agebs = await _db.AgebPopulations.AsNoTracking()
+            .Where(a => cvegeos.Contains(a.Cvegeo))
+            .Select(a => new { a.Cvegeo, a.Boundary })
+            .ToListAsync(cancellationToken);
+        var municipalities = await _db.MunicipalBoundaries.AsNoTracking().ToListAsync(cancellationToken);
+
+        return agebs.ToDictionary(a => a.Cvegeo, a =>
+        {
+            var centroid = a.Boundary.Centroid;
+            var municipio = municipalities.FirstOrDefault(m => m.Boundary.Contains(centroid))?.Name;
+            return ((Point?)centroid, municipio);
+        });
+    }
+
     private class OportunidadExportRow
     {
         [Name("cvegeo")] public string Cvegeo { get; set; } = string.Empty;
@@ -690,30 +712,19 @@ public class GeomarketingController : ControllerBase
         if (scores.Count == 0)
             return NotFound(new { message = "No hay datos precalculados para este giro todavía." });
 
-        var cvegeos = scores.Select(s => s.Cvegeo).ToList();
-        var agebs = await _db.AgebPopulations.AsNoTracking()
-            .Where(a => cvegeos.Contains(a.Cvegeo))
-            .Select(a => new { a.Cvegeo, a.Boundary })
-            .ToListAsync(cancellationToken);
-        var centroidByCvegeo = agebs.ToDictionary(a => a.Cvegeo, a => a.Boundary.Centroid);
-
-        // Loaded once (a few hundred rows) and matched in memory — cheaper than one spatial query
-        // per AGEB in the export, same reasoning as every other bulk-prefilter-then-exact-check
-        // pattern in this codebase.
-        var municipalities = await _db.MunicipalBoundaries.AsNoTracking().ToListAsync(cancellationToken);
+        var locations = await ResolveAgebLocationsAsync(scores.Select(s => s.Cvegeo).ToList(), cancellationToken);
         var settings = await _oportunidadSettingsProvider.GetAsync(cancellationToken);
 
         var rows = scores
             .Select(s =>
             {
-                centroidByCvegeo.TryGetValue(s.Cvegeo, out var centroid);
-                var municipio = centroid is null ? null : municipalities.FirstOrDefault(m => m.Boundary.Contains(centroid))?.Name;
+                locations.TryGetValue(s.Cvegeo, out var loc);
                 return new OportunidadExportRow
                 {
                     Cvegeo = s.Cvegeo,
-                    Municipio = municipio ?? string.Empty,
-                    Lat = centroid?.Y ?? 0,
-                    Lng = centroid?.X ?? 0,
+                    Municipio = loc.Municipio ?? string.Empty,
+                    Lat = loc.Centroid?.Y ?? 0,
+                    Lng = loc.Centroid?.X ?? 0,
                     Puntaje = OportunidadScoring.Blend(s.DemandaPercentil, s.VialidadScore, settings.VialidadWeight),
                     Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, s.VialidadScore),
                     DemandaPercentil = s.DemandaPercentil,
@@ -734,6 +745,80 @@ public class GeomarketingController : ControllerBase
         }
 
         return File(stream.ToArray(), "text/csv", $"oportunidad-{giro}.csv");
+    }
+
+    // GET /api/geomarketing/oportunidad/prospeccion?giro=tiendas_3b&municipio=Puebla&minPuntaje=70&page=1&pageSize=20
+    // "Modo prospección" — the same precomputed data as ExportOportunidad (every AGEB with a
+    // region-wide recompute for this giro), as an interactive, filterable, paginated list instead
+    // of a CSV or a map you click through AGEB by AGEB. Public (same reasoning as every other
+    // oportunidad/* endpoint: nothing here a visitor can't already see one click at a time) and
+    // 404s for a giro the admin hasn't recomputed yet, same semantics as ExportOportunidad/
+    // available-giros.
+    [HttpGet("oportunidad/prospeccion")]
+    public async Task<ActionResult<PagedResult<OportunidadProspeccionRowDto>>> GetOportunidadProspeccion(
+        [FromQuery] string giro,
+        [FromQuery] string? municipio,
+        [FromQuery] double? minPuntaje,
+        [FromQuery] int page,
+        [FromQuery] int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var giroCriteria = await _db.BusinessTypeCriteria.AsNoTracking()
+            .FirstOrDefaultAsync(b => b.Key == giro, cancellationToken);
+        if (giroCriteria is null)
+            return BadRequest(new { message = "giro is not a supported business category for the opportunity map." });
+
+        var scores = await _db.OportunidadScores.AsNoTracking()
+            .Where(s => s.GiroKey == giro && s.DemandaPercentil != null)
+            .ToListAsync(cancellationToken);
+        if (scores.Count == 0)
+            return NotFound(new { message = "No hay datos precalculados para este giro todavía." });
+
+        var locations = await ResolveAgebLocationsAsync(scores.Select(s => s.Cvegeo).ToList(), cancellationToken);
+        var settings = await _oportunidadSettingsProvider.GetAsync(cancellationToken);
+
+        // Puntaje/Confianza/Explanation computed here, not stored — VialidadWeight is admin-tunable
+        // live (OportunidadSettings), same reasoning as every other read of OportunidadScore.
+        var rows = scores
+            .Select(s =>
+            {
+                locations.TryGetValue(s.Cvegeo, out var loc);
+                return new OportunidadProspeccionRowDto
+                {
+                    Cvegeo = s.Cvegeo,
+                    Municipio = loc.Municipio ?? string.Empty,
+                    Lat = loc.Centroid?.Y ?? 0,
+                    Lng = loc.Centroid?.X ?? 0,
+                    Puntaje = OportunidadScoring.Blend(s.DemandaPercentil, s.VialidadScore, settings.VialidadWeight),
+                    Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, s.VialidadScore),
+                    DemandaPercentil = s.DemandaPercentil,
+                    VialidadScore = s.VialidadScore,
+                    PoblacionVecindad = s.PoblacionVecindad,
+                    OfertaVecindad = s.OfertaVecindad,
+                    OfertaEnPoligono = s.OfertaEnPoligono,
+                    HuffCapturedDemand = s.HuffCapturedDemand,
+                    Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.OfertaEnPoligono, s.OfertaDataSource, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true)
+                };
+            })
+            .Where(r => string.IsNullOrWhiteSpace(municipio) || string.Equals(r.Municipio, municipio, StringComparison.OrdinalIgnoreCase))
+            .Where(r => minPuntaje is null || (r.Puntaje is not null && r.Puntaje >= minPuntaje))
+            .OrderByDescending(r => r.Puntaje)
+            .ToList();
+
+        // Same clamp/paginate shape as ListingsController.Search — filtered first (Puntaje is
+        // computed in memory, not a column the DB can filter on), paginated after.
+        var totalCount = rows.Count;
+        var clampedPage = Math.Max(page, 1);
+        var clampedPageSize = Math.Clamp(pageSize == 0 ? 20 : pageSize, 1, 100);
+        var items = rows.Skip((clampedPage - 1) * clampedPageSize).Take(clampedPageSize).ToList();
+
+        return Ok(new PagedResult<OportunidadProspeccionRowDto>
+        {
+            Items = items,
+            Page = clampedPage,
+            PageSize = clampedPageSize,
+            TotalCount = totalCount
+        });
     }
 
     // GET /api/geomarketing/oportunidad?giro=convenience_store&swLat=&swLng=&neLat=&neLng= —
