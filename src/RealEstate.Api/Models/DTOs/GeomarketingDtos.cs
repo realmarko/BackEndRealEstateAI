@@ -66,9 +66,10 @@ public class OportunidadDto
     public string Cvegeo { get; set; } = string.Empty;
     public JsonElement Boundary { get; set; }
 
-    // Percentile (0-100) of this AGEB's "habitantes por tienda" ratio AMONG the AGEBs in the
-    // current viewport only — not a city-wide percentile (see OportunidadService's own comment
-    // on why v1 doesn't have one). Null when this AGEB had no neighbor population to rank with.
+    // 75% within-viewport "habitantes por tienda" percentile (same v1 caveat as before — not a
+    // city-wide percentile) blended with 25% VialidadScore below when both are available; falls
+    // back to the demand percentile alone when VialidadScore is null (see OportunidadService's
+    // own comment). Null when this AGEB had no neighbor population to rank with at all.
     public double? Puntaje { get; set; }
 
     // 0-100: how much to trust Puntaje for this AGEB — lower when few neighbor AGEBs contributed
@@ -77,6 +78,12 @@ public class OportunidadDto
 
     public int? PoblacionVecindad { get; set; }
     public int? OfertaVecindad { get; set; }
+
+    // 0/50/100 — real vialidad principal and/or transporte público within the same neighborhood
+    // radius (OSM/Overpass, same source and scoring as AppreciationPotentialService's own
+    // conectividad signal). Null means the check failed/timed out, not "no vialidad" — excluded
+    // from Puntaje rather than treated as a real 0 (see ToDto's own comment).
+    public double? VialidadScore { get; set; }
 
     public string Explanation { get; set; } = string.Empty;
 }

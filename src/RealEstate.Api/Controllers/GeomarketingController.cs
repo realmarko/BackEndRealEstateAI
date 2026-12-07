@@ -642,6 +642,7 @@ public class GeomarketingController : ControllerBase
                 Confianza = scores[i].Confianza,
                 PoblacionVecindad = scores[i].PoblacionVecindad,
                 OfertaVecindad = scores[i].OfertaVecindad,
+                VialidadScore = scores[i].VialidadScore,
                 Explanation = scores[i].Explanation
             }).ToList();
 
