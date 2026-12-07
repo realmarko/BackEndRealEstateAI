@@ -682,8 +682,9 @@ public class GeomarketingController : ControllerBase
                         Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, s.VialidadScore),
                         PoblacionVecindad = s.PoblacionVecindad,
                         OfertaVecindad = s.OfertaVecindad,
+                        HuffCapturedDemand = s.HuffCapturedDemand,
                         VialidadScore = s.VialidadScore,
-                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.VialidadExplanation, regionWide: true)
+                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true)
                     };
                 }).ToList();
             }
@@ -699,6 +700,7 @@ public class GeomarketingController : ControllerBase
                     Confianza = scores[i].Confianza,
                     PoblacionVecindad = scores[i].PoblacionVecindad,
                     OfertaVecindad = scores[i].OfertaVecindad,
+                    HuffCapturedDemand = scores[i].HuffCapturedDemand,
                     VialidadScore = scores[i].VialidadScore,
                     Explanation = scores[i].Explanation
                 }).ToList();

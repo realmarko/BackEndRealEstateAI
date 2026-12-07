@@ -73,8 +73,9 @@ public class OportunidadDto
     public double? Puntaje { get; set; }
 
     // The 75%-weighted component of Puntaje on its own (pre-blend) — exposed so a caller can show
-    // "demanda" and "vialidad" as separate bars/numbers instead of only the combined Puntaje.
-    // Same nullability as Puntaje (both come from the same within-viewport ranking).
+    // "demanda" and "vialidad" as separate bars/numbers instead of only the combined Puntaje. Now
+    // ranked by HuffCapturedDemand (see its own comment), not a raw habitantes-por-tienda ratio.
+    // Same nullability as Puntaje (both come from the same ranking).
     public double? DemandaPercentil { get; set; }
 
     // 0-100: how much to trust Puntaje for this AGEB — lower when few neighbor AGEBs contributed
@@ -83,6 +84,14 @@ public class OportunidadDto
 
     public int? PoblacionVecindad { get; set; }
     public int? OfertaVecindad { get; set; }
+
+    // Huff (1964) gravity-model estimate of how many of the people in PoblacionVecindad would
+    // realistically pick a NEW store at this AGEB over the real competitors OfertaVecindad only
+    // counts — distance-weighted, not a flat per-competitor split (see
+    // OportunidadSignalCalculator.ComputeHuffCapturedDemand). DemandaPercentil above is this value
+    // ranked into a percentile; this is the raw number behind it, shown so the percentile is never
+    // a black box. Null under the same conditions DemandaPercentil is.
+    public double? HuffCapturedDemand { get; set; }
 
     // 0/50/100 — real vialidad principal and/or transporte público within the same neighborhood
     // radius (OSM/Overpass, same source and scoring as AppreciationPotentialService's own

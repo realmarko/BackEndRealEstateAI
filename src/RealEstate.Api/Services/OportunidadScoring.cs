@@ -35,7 +35,7 @@ public static class OportunidadScoring
             ? null
             : Math.Round(Math.Clamp(neighborCount / 3.0, 0, 1) * (ofertaVecindad is null ? 0.5 : 1.0) * (vialidadScore is null ? 0.8 : 1.0) * 100, 0);
 
-    public static string Explanation(int? poblacionVecindad, int? ofertaVecindad, string? vialidadExplanation, bool regionWide)
+    public static string Explanation(int? poblacionVecindad, int? ofertaVecindad, double? huffCapturedDemand, string? vialidadExplanation, bool regionWide)
     {
         var baseExplanation = (poblacionVecindad, ofertaVecindad) switch
         {
@@ -43,7 +43,12 @@ public static class OportunidadScoring
             (var pop, null) => $"Población de vecindad: {pop:N0} hab. en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m. No se pudo consultar la oferta cercana (DENUE).",
             (var pop, var ofe) => $"Población de vecindad: {pop:N0} hab., {ofe:N0} tiendas de este giro en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m."
         };
-        var withVialidad = vialidadExplanation is { } v ? $"{baseExplanation} {v}" : baseExplanation;
+        // Huff: cuántas de esas personas elegirían realmente una tienda nueva aquí en vez de la
+        // competencia existente, ya tomando en cuenta qué tan cerca está cada una (ver
+        // OportunidadSignalCalculator.ComputeHuffCapturedDemand) — distinto de solo contar
+        // competidores, que no distingue uno a 50 m de otro a 950 m.
+        var withHuff = huffCapturedDemand is { } huff ? $"{baseExplanation} Clientes potenciales estimados para una tienda nueva aquí (modelo de Huff): {huff:N0}." : baseExplanation;
+        var withVialidad = vialidadExplanation is { } v ? $"{withHuff} {v}" : withHuff;
         return regionWide ? $"{withVialidad} Percentil calculado contra toda la zona de cobertura." : withVialidad;
     }
 }

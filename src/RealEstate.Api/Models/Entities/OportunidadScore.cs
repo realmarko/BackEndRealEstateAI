@@ -1,9 +1,9 @@
 namespace RealEstate.Api.Models.Entities;
 
 // Precalculated per-(AGEB, giro) demand signal, region-wide — fills the gap OportunidadService's
-// own comment flags: a region-wide percentile needs every AGEB's HabPorTienda ranked together,
-// which a live per-viewport request can't do (it only ever sees the handful of AGEBs currently
-// on screen). Written by OportunidadRecomputeService, triggered manually via
+// own comment flags: a region-wide percentile needs every AGEB's HuffCapturedDemand ranked
+// together, which a live per-viewport request can't do (it only ever sees the handful of AGEBs
+// currently on screen). Written by OportunidadRecomputeService, triggered manually via
 // GeomarketingController's admin-only recompute endpoint — not a scheduled job (see that
 // endpoint's own comment for why).
 public class OportunidadScore
@@ -11,12 +11,14 @@ public class OportunidadScore
     public string Cvegeo { get; set; } = string.Empty;
     public string GiroKey { get; set; } = string.Empty;
 
-    // Null means this AGEB had no neighbor population to rank with at all when last computed —
-    // distinct from a genuine low value, same reasoning as every other nullable signal in this
-    // feature (see OportunidadDto's own comments).
-    public double? HabPorTienda { get; set; }
+    // Huff (1964) gravity-model estimate of how many nearby people would pick a NEW store at this
+    // AGEB over the real competitors (see OportunidadSignalCalculator.ComputeHuffCapturedDemand) —
+    // distance-weighted, not a flat per-competitor split. Null means this AGEB had no neighbor
+    // population to rank with at all when last computed — distinct from a genuine low value, same
+    // reasoning as every other nullable signal in this feature (see OportunidadDto's own comments).
+    public double? HuffCapturedDemand { get; set; }
 
-    // Percentile of HabPorTienda among every AGEB computed in the same run for this GiroKey —
+    // Percentile of HuffCapturedDemand among every AGEB computed in the same run for this GiroKey —
     // region-wide (today: wherever AgebPopulation has coverage), not viewport-scoped like
     // OportunidadService.AnalyzeAsync's own live fallback.
     public double? DemandaPercentil { get; set; }

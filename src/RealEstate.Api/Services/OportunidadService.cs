@@ -29,7 +29,7 @@ public class OportunidadService : IOportunidadService
     // Puntaje (falls back to the demand percentile alone), not scored as 0 (espacial-design-rules
     // #1's "no filler value" reasoning applies here too: a real "no vialidad" 0 and "couldn't
     // check" null must stay distinguishable).
-    private record RawSignal(string Cvegeo, int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad, double? VialidadScore, string? VialidadExplanation);
+    private record RawSignal(string Cvegeo, int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad, double? HuffCapturedDemand, double? VialidadScore, string? VialidadExplanation);
 
     public async Task<List<OportunidadDto>> AnalyzeAsync(List<AgebPopulation> agebsInView, BusinessTypeCriteria giro, CancellationToken cancellationToken = default)
     {
@@ -37,13 +37,13 @@ public class OportunidadService : IOportunidadService
         var raw = await Task.WhenAll(rawTasks);
 
         // Percentil DENTRO del viewport visible, no region-wide — ver OportunidadRecomputeService
-        // para el cálculo region-wide que GetOportunidad prefiere cuando ya existe. Más
-        // habitantes por tienda cercana = más oportunidad, así que se ordena ascendente por
-        // habPorTienda y el percentil crece con el ranking.
+        // para el cálculo region-wide que GetOportunidad prefiere cuando ya existe. Ranked by
+        // HuffCapturedDemand (modelo de Huff — ver OportunidadSignalCalculator), no el simple
+        // habPorTienda de antes: más clientes capturados por una tienda nueva en este sitio = más
+        // oportunidad, así que se ordena ascendente y el percentil crece con el ranking.
         var ranked = raw
-            .Select(r => new { r.Cvegeo, HabPorTienda = r.PoblacionVecindad is { } pop ? (double?)(pop / (double)((r.OfertaVecindad ?? 0) + 1)) : null })
-            .Where(r => r.HabPorTienda is not null)
-            .OrderBy(r => r.HabPorTienda)
+            .Where(r => r.HuffCapturedDemand is not null)
+            .OrderBy(r => r.HuffCapturedDemand)
             .ToList();
 
         var rankedCount = ranked.Count;
@@ -68,8 +68,9 @@ public class OportunidadService : IOportunidadService
             Confianza = OportunidadScoring.Confianza(r.PoblacionVecindad, r.NeighborCount, r.OfertaVecindad, r.VialidadScore),
             PoblacionVecindad = r.PoblacionVecindad,
             OfertaVecindad = r.OfertaVecindad,
+            HuffCapturedDemand = r.HuffCapturedDemand,
             VialidadScore = r.VialidadScore,
-            Explanation = OportunidadScoring.Explanation(r.PoblacionVecindad, r.OfertaVecindad, r.VialidadExplanation, regionWide: false)
+            Explanation = OportunidadScoring.Explanation(r.PoblacionVecindad, r.OfertaVecindad, r.HuffCapturedDemand, r.VialidadExplanation, regionWide: false)
         };
     }
 
@@ -79,17 +80,15 @@ public class OportunidadService : IOportunidadService
         var lat = centroid.Y;
         var lng = centroid.X;
 
-        // All three independent of each other — run concurrently (not one-after-another) so one
-        // AGEB's total wait is the SLOWEST of the three, not their sum.
-        var poblacionTask = _signalCalculator.ComputePoblacionVecindadAsync(ageb.Cvegeo, lat, lng, cancellationToken);
-        var ofertaTask = _signalCalculator.ComputeOfertaVecindadAsync(ageb.Cvegeo, giro, lat, lng, cancellationToken);
+        // Both independent of each other — run concurrently (not one-after-another) so one AGEB's
+        // total wait is the slowest of the two, not their sum.
+        var demandTask = _signalCalculator.ComputeDemandSignalAsync(ageb.Cvegeo, lat, lng, giro, cancellationToken);
         var vialidadTask = _signalCalculator.ComputeVialidadSignalAsync(ageb.Cvegeo, lat, lng, cancellationToken);
-        await Task.WhenAll(poblacionTask, ofertaTask, vialidadTask);
+        await Task.WhenAll(demandTask, vialidadTask);
 
-        var (poblacionVecindad, neighborCount) = poblacionTask.Result;
-        var ofertaVecindad = ofertaTask.Result;
+        var demand = demandTask.Result;
         var (vialidadScore, vialidadExplanation) = vialidadTask.Result;
 
-        return new RawSignal(ageb.Cvegeo, poblacionVecindad, neighborCount, ofertaVecindad, vialidadScore, vialidadExplanation);
+        return new RawSignal(ageb.Cvegeo, demand.PoblacionVecindad, demand.NeighborCount, demand.OfertaVecindad, demand.HuffCapturedDemand, vialidadScore, vialidadExplanation);
     }
 }

@@ -2433,9 +2433,9 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("demanda_percentil");
 
-                    b.Property<double?>("HabPorTienda")
+                    b.Property<double?>("HuffCapturedDemand")
                         .HasColumnType("double precision")
-                        .HasColumnName("hab_por_tienda");
+                        .HasColumnName("huff_captured_demand");
 
                     b.Property<int>("NeighborCount")
                         .HasColumnType("integer")

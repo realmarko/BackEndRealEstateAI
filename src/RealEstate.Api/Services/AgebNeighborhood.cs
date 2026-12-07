@@ -5,8 +5,11 @@ using RealEstate.Api.Extensions;
 namespace RealEstate.Api.Services;
 
 // One AGEB within radiusMeters of a point, centroid-to-centroid — Population/SocioeconomicScore
-// carried along so a caller never needs a second round trip for either.
-public record NearbyAgeb(string Cvegeo, int Population, double? SocioeconomicScore, double DistanceMeters);
+// carried along so a caller never needs a second round trip for either. Lat/Lng are this AGEB's
+// OWN centroid (not the query point's) — OportunidadSignalCalculator's Huff-model demand split
+// needs each neighbor's own position to measure its distance to a THIRD point (a competitor),
+// which DistanceMeters (distance to the query point only) can't answer.
+public record NearbyAgeb(string Cvegeo, int Population, double? SocioeconomicScore, double Lat, double Lng, double DistanceMeters);
 
 // Shared by AppreciationPotentialService (its own "socioeconomic convergence" signal) and
 // OportunidadService ("población de vecindad" for the mapa de oportunidad) — both need "AGEBs
@@ -38,7 +41,11 @@ public static class AgebNeighborhood
             .ToListAsync(cancellationToken);
 
         return candidates
-            .Select(a => new NearbyAgeb(a.Cvegeo, a.Population, a.SocioeconomicScore, GeoFactory.DistanceMeters(lat, lng, a.Boundary.Centroid.Y, a.Boundary.Centroid.X)))
+            .Select(a =>
+            {
+                var centroid = a.Boundary.Centroid;
+                return new NearbyAgeb(a.Cvegeo, a.Population, a.SocioeconomicScore, centroid.Y, centroid.X, GeoFactory.DistanceMeters(lat, lng, centroid.Y, centroid.X));
+            })
             .Where(a => a.DistanceMeters <= radiusMeters)
             .OrderBy(a => a.DistanceMeters)
             .ToList();

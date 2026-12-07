@@ -99,18 +99,14 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
         CancellationToken cancellationToken)
     {
         using var gate = new SemaphoreSlim(MaxConcurrency);
-        var raw = new (string Cvegeo, int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad)[points.Count];
+        var raw = new DemandSignal[points.Count];
 
         var tasks = points.Select(async (point, i) =>
         {
             await gate.WaitAsync(cancellationToken);
             try
             {
-                var poblacionTask = _signalCalculator.ComputePoblacionVecindadAsync(point.Cvegeo, point.Lat, point.Lng, cancellationToken);
-                var ofertaTask = _signalCalculator.ComputeOfertaVecindadAsync(point.Cvegeo, giro, point.Lat, point.Lng, cancellationToken);
-                await Task.WhenAll(poblacionTask, ofertaTask);
-                var (poblacion, neighborCount) = poblacionTask.Result;
-                raw[i] = (point.Cvegeo, poblacion, neighborCount, ofertaTask.Result);
+                raw[i] = await _signalCalculator.ComputeDemandSignalAsync(point.Cvegeo, point.Lat, point.Lng, giro, cancellationToken);
             }
             finally
             {
@@ -121,11 +117,12 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
 
         // Percentil region-wide: ranked against every AGEB computed in THIS run for this giro —
         // the whole point of this service existing instead of OportunidadService's own live,
-        // viewport-scoped ranking.
-        var ranked = raw
-            .Select(r => new { r.Cvegeo, HabPorTienda = r.PoblacionVecindad is { } pop ? (double?)(pop / (double)((r.OfertaVecindad ?? 0) + 1)) : null })
-            .Where(r => r.HabPorTienda is not null)
-            .OrderBy(r => r.HabPorTienda)
+        // viewport-scoped ranking. Ranked by HuffCapturedDemand (modelo de Huff), not a raw
+        // habitantes-por-tienda ratio — see OportunidadSignalCalculator's own comment.
+        var ranked = points
+            .Select((point, i) => new { point.Cvegeo, raw[i].HuffCapturedDemand })
+            .Where(r => r.HuffCapturedDemand is not null)
+            .OrderBy(r => r.HuffCapturedDemand)
             .ToList();
         var rankedCount = ranked.Count;
         var percentileByCvegeo = new Dictionary<string, double>();
@@ -135,15 +132,16 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
         }
 
         var computedAt = DateTime.UtcNow;
-        var rows = raw.Select(r =>
+        var rows = points.Select((point, i) =>
         {
-            var (vialidadScore, vialidadExplanation) = vialidadByCvegeo.TryGetValue(r.Cvegeo, out var v) ? v : (null, null);
+            var r = raw[i];
+            var (vialidadScore, vialidadExplanation) = vialidadByCvegeo.TryGetValue(point.Cvegeo, out var v) ? v : (null, null);
             return new OportunidadScore
             {
-                Cvegeo = r.Cvegeo,
+                Cvegeo = point.Cvegeo,
                 GiroKey = giro.Key,
-                HabPorTienda = r.PoblacionVecindad is { } pop ? pop / (double)((r.OfertaVecindad ?? 0) + 1) : null,
-                DemandaPercentil = percentileByCvegeo.TryGetValue(r.Cvegeo, out var p) ? p : (double?)null,
+                HuffCapturedDemand = r.HuffCapturedDemand,
+                DemandaPercentil = percentileByCvegeo.TryGetValue(point.Cvegeo, out var p) ? p : (double?)null,
                 PoblacionVecindad = r.PoblacionVecindad,
                 NeighborCount = r.NeighborCount,
                 OfertaVecindad = r.OfertaVecindad,
