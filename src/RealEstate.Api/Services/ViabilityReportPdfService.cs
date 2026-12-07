@@ -309,6 +309,19 @@ public class ViabilityReportPdfService : IViabilityReportPdfService
                 row.ConstantItem(60).AlignRight().Text($"{business.Score}%").FontSize(14).Bold().FontColor(scoreColor);
             });
 
+            // Null (not zero) when the admin hasn't recomputed this giro's "mapa de oportunidad"
+            // yet — see BusinessViabilityDto.OportunidadPuntaje's own comment — so this line is
+            // simply omitted rather than showing a misleading 0.
+            if (business.OportunidadPuntaje is { } oportunidadPuntaje)
+            {
+                var oportunidadColor = oportunidadPuntaje >= 70 ? "#15803d" : oportunidadPuntaje >= 40 ? "#b45309" : "#b91c1c";
+                col.Item().PaddingTop(2).Text($"Oportunidad (demanda de mercado): {Math.Round(oportunidadPuntaje)}/100").FontSize(9).SemiBold().FontColor(oportunidadColor);
+                if (business.OportunidadExplanation is not null)
+                {
+                    col.Item().Text(business.OportunidadExplanation).FontSize(8).FontColor(Colors.Grey.Darken2);
+                }
+            }
+
             foreach (var check in business.Checks)
             {
                 col.Item().PaddingTop(3).Row(row =>

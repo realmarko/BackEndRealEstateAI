@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NetTopologySuite.Geometries;
 using RealEstate.Api.Data;
 using RealEstate.Api.Extensions;
 using RealEstate.Api.Models.DTOs;
@@ -62,6 +63,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     private readonly IPopulationDensityService _populationDensityService;
     private readonly IRoadNetworkService _roadNetworkService;
     private readonly IGoogleTrafficService _googleTrafficService;
+    private readonly IOportunidadSettingsProvider _oportunidadSettingsProvider;
     private readonly IErrorLogService _errorLogService;
     private readonly ILogger<ViabilityAnalysisService> _logger;
 
@@ -73,6 +75,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         IPopulationDensityService populationDensityService,
         IRoadNetworkService roadNetworkService,
         IGoogleTrafficService googleTrafficService,
+        IOportunidadSettingsProvider oportunidadSettingsProvider,
         IErrorLogService errorLogService,
         ILogger<ViabilityAnalysisService> logger)
     {
@@ -83,6 +86,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         _populationDensityService = populationDensityService;
         _roadNetworkService = roadNetworkService;
         _googleTrafficService = googleTrafficService;
+        _oportunidadSettingsProvider = oportunidadSettingsProvider;
         _errorLogService = errorLogService;
         _logger = logger;
     }
@@ -137,6 +141,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // only safe way to add a second _db-backed lookup alongside it.
         var nearbyInfrastructureProjects = await InfrastructureProjectProximity.FindNearbyAsync(_db, lat, lng, InfrastructureProjectProximity.DefaultRadiusMeters, cancellationToken);
         var nearbyTrafficCountStation = await TrafficCountStationProximity.FindNearestAsync(_db, lat, lng, TrafficCountStationProximity.DefaultRadiusMeters, cancellationToken);
+        var oportunidadScores = await LoadOportunidadScoresAsync(lat, lng, cancellationToken);
+        var oportunidadSettings = await _oportunidadSettingsProvider.GetAsync(cancellationToken);
 
         var poiProximity = poiProximityTask.Result;
         var (transit, transitFailure) = transitTask.Result;
@@ -223,7 +229,9 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
         foreach (var criterion in criteria)
         {
-            result.Businesses.Add(await ScoreBusinessAsync(criterion, lat, lng, lot, population, trafficCondition?.Level, nearbyTrafficCountStation is not null, nearbyFraccionamientos, poiProximity, cancellationToken));
+            result.Businesses.Add(await ScoreBusinessAsync(
+                criterion, lat, lng, lot, population, trafficCondition?.Level, nearbyTrafficCountStation is not null,
+                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, cancellationToken));
         }
 
         return result;
@@ -301,6 +309,30 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     private Task<List<NearbyFraccionamiento>> FindNearbyFraccionamientosAsync(double lat, double lng, CancellationToken cancellationToken) =>
         FraccionamientoProximity.FindNearbyAsync(_db, lat, lng, NearbyFraccionamientoRadiusMeters, cancellationToken);
 
+    // Every precomputed OportunidadScore row for the AGEB containing this point, keyed by giro —
+    // one query covering every business type at once, same "look up the AGEB containing the
+    // point" shape ResidentialAnalysisService.ScoreAppreciationAsync already uses for its own
+    // appreciation-potential signal. Deliberately reads only the precomputed table — no live
+    // Huff/DENUE/Overpass fallback here (see BusinessViabilityDto.OportunidadPuntaje's own
+    // comment for why a single point can't produce a real percentile on its own).
+    private async Task<Dictionary<string, OportunidadScore>> LoadOportunidadScoresAsync(double lat, double lng, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var point = GeoFactory.Instance.CreatePoint(new Coordinate(lng, lat));
+            var ageb = await _db.AgebPopulations.AsNoTracking().FirstOrDefaultAsync(a => a.Boundary.Contains(point), cancellationToken);
+            if (ageb is null) return new Dictionary<string, OportunidadScore>();
+
+            var scores = await _db.OportunidadScores.AsNoTracking().Where(s => s.Cvegeo == ageb.Cvegeo).ToListAsync(cancellationToken);
+            return scores.ToDictionary(s => s.GiroKey);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Oportunidad lookup failed during viability analysis at {Lat},{Lng}", lat, lng);
+            return new Dictionary<string, OportunidadScore>();
+        }
+    }
+
     private async Task<BusinessViabilityDto> ScoreBusinessAsync(
         BusinessTypeCriteria criterion,
         double lat,
@@ -311,6 +343,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         bool hasNearbyTrafficCountStation,
         List<NearbyFraccionamiento> nearbyFraccionamientos,
         List<PoiCategoryResultDto> poiProximity,
+        Dictionary<string, OportunidadScore> oportunidadScores,
+        double vialidadWeight,
         CancellationToken cancellationToken)
     {
         var checks = new List<ViabilityCheckDto>();
@@ -960,6 +994,18 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         var capped = hardBlockers.Count > 0 && rawScore > HardBlockerScoreCap;
         var disqualified = sizeDisqualifiers.Count > 0;
 
+        // Null together when the admin hasn't recomputed this giro yet — see
+        // BusinessViabilityDto.OportunidadPuntaje's own comment.
+        double? oportunidadPuntaje = null;
+        double? oportunidadConfianza = null;
+        string? oportunidadExplanation = null;
+        if (oportunidadScores.TryGetValue(criterion.Key, out var oScore) && oScore.DemandaPercentil is not null)
+        {
+            oportunidadPuntaje = OportunidadScoring.Blend(oScore.DemandaPercentil, oScore.VialidadScore, vialidadWeight);
+            oportunidadConfianza = OportunidadScoring.Confianza(oScore.PoblacionVecindad, oScore.NeighborCount, oScore.OfertaVecindad, oScore.VialidadScore);
+            oportunidadExplanation = OportunidadScoring.Explanation(oScore.PoblacionVecindad, oScore.OfertaVecindad, oScore.HuffCapturedDemand, oScore.VialidadExplanation, regionWide: true);
+        }
+
         return new BusinessViabilityDto
         {
             Key = criterion.Key,
@@ -970,7 +1016,10 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 : (capped ? $"Limitado por: {string.Join("; ", hardBlockers)}." : null),
             Checks = checks.Concat(informationalChecks).ToList(),
             NearbyCompetitors = nearbyCompetitors,
-            CompetitorsDataSource = competitorsDataSource
+            CompetitorsDataSource = competitorsDataSource,
+            OportunidadPuntaje = oportunidadPuntaje,
+            OportunidadConfianza = oportunidadConfianza,
+            OportunidadExplanation = oportunidadExplanation
         };
     }
 

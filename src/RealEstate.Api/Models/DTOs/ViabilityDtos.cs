@@ -75,6 +75,18 @@ public class BusinessViabilityDto
     // DENUE itself; null when NearbyCompetitors is empty or DENUE answered it directly. Exists so
     // the frontend never mislabels a Google Maps-style result as "registro oficial de INEGI".
     public string? CompetitorsDataSource { get; set; }
+
+    // "Mapa de oportunidad"'s region-wide Puntaje/Confianza/Explanation for this business type at
+    // this point (see OportunidadScore) — null together when an admin hasn't run the recompute
+    // for this giro yet (see GeomarketingController's own recompute endpoint), not when the data
+    // genuinely scores low. Deliberately NOT computed live: a single point alone can't produce a
+    // real percentile (that needs every AGEB in a region ranked together), so this only ever
+    // shows the already-precomputed, region-wide number — the same one a visitor would see on the
+    // map for this exact giro — rather than inventing a one-point approximation that isn't
+    // comparable to anything.
+    public double? OportunidadPuntaje { get; set; }
+    public double? OportunidadConfianza { get; set; }
+    public string? OportunidadExplanation { get; set; }
 }
 
 // A named, real establishment near the point — either a same-category competitor
