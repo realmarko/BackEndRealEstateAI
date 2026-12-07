@@ -177,7 +177,14 @@ public class OverpassRoadNetworkService : IRoadNetworkService
                 raceCts.Cancel(); // Any other in-flight mirror request is no longer needed.
                 return result;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            // JsonException/InvalidOperationException included alongside the network-level
+            // exceptions — confirmed live 2026-12-07: overpass.kumi.systems can return its own
+            // "OSM3S Response" HTML error page (a backend DB file missing on ITS end) with a 200
+            // status instead of an HTTP error, so EnsureSuccessStatusCode() doesn't catch it and
+            // JsonDocument.ParseAsync throws instead. Without this, that one exception type
+            // escaped the hedge loop entirely and killed the whole vialidad/acceso signal even
+            // though the third mirror was healthy and never got a chance to answer.
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
             {
                 lastError = ex;
                 _logger.LogWarning(ex, "An Overpass mirror failed, hedging to the next one if any remain");
