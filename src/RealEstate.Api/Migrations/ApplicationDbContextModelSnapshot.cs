@@ -2466,6 +2466,47 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("oportunidad_scores", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.OportunidadSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<double>("HuffDistanceDecayExponent")
+                        .HasColumnType("double precision")
+                        .HasColumnName("huff_distance_decay_exponent");
+
+                    b.Property<double>("HuffMinDistanceMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("huff_min_distance_meters");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<double>("VialidadWeight")
+                        .HasColumnType("double precision")
+                        .HasColumnName("vialidad_weight");
+
+                    b.HasKey("Id")
+                        .HasName("pk_oportunidad_settings");
+
+                    b.ToTable("oportunidad_settings", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            HuffDistanceDecayExponent = 2.0,
+                            HuffMinDistanceMeters = 150.0,
+                            UpdatedAt = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc),
+                            VialidadWeight = 0.25
+                        });
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.PageView", b =>
                 {
                     b.Property<Guid>("Id")

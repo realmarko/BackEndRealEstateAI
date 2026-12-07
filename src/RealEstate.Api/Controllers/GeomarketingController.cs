@@ -43,6 +43,7 @@ public class GeomarketingController : ControllerBase
     private readonly IPopulationDensityService _populationDensityService;
     private readonly IAppreciationPotentialService _appreciationPotentialService;
     private readonly IOportunidadService _oportunidadService;
+    private readonly IOportunidadSettingsProvider _oportunidadSettingsProvider;
     private readonly ApplicationDbContext _db;
     private readonly IMemoryCache _cache;
     private readonly ILogger<GeomarketingController> _logger;
@@ -53,6 +54,7 @@ public class GeomarketingController : ControllerBase
         IPopulationDensityService populationDensityService,
         IAppreciationPotentialService appreciationPotentialService,
         IOportunidadService oportunidadService,
+        IOportunidadSettingsProvider oportunidadSettingsProvider,
         ApplicationDbContext db,
         IMemoryCache cache,
         ILogger<GeomarketingController> logger,
@@ -62,6 +64,7 @@ public class GeomarketingController : ControllerBase
         _populationDensityService = populationDensityService;
         _appreciationPotentialService = appreciationPotentialService;
         _oportunidadService = oportunidadService;
+        _oportunidadSettingsProvider = oportunidadSettingsProvider;
         _db = db;
         _cache = cache;
         _logger = logger;
@@ -608,6 +611,52 @@ public class GeomarketingController : ControllerBase
         return Ok(keys);
     }
 
+    // GET /api/geomarketing/oportunidad/settings — public (powers a live calculation every
+    // visitor's request already goes through, same reasoning as BusinessTypeCriteriaController's
+    // own GET: nothing here is secret). Admin-editable via the PUT below.
+    [HttpGet("oportunidad/settings")]
+    public async Task<ActionResult<OportunidadSettingsDto>> GetOportunidadSettings(CancellationToken cancellationToken)
+    {
+        var settings = await _oportunidadSettingsProvider.GetAsync(cancellationToken);
+        return Ok(ToSettingsDto(settings));
+    }
+
+    // PUT /api/geomarketing/oportunidad/settings — admin-only, tunes Puntaje's vialidad weight and
+    // the Huff model's distance decay/floor without a deploy, same operational pattern as
+    // BusinessTypeCriteriaController's own PUT. Changes apply to every oportunidad request
+    // immediately (cache invalidated below) — both the live per-viewport path and any FUTURE
+    // recompute (a precomputed OportunidadScore row keeps whatever Huff knobs were live when it
+    // was written; re-running the recompute is what picks up a new value for already-stored rows).
+    [Authorize(Roles = "Admin")]
+    [HttpPut("oportunidad/settings")]
+    public async Task<ActionResult<OportunidadSettingsDto>> UpdateOportunidadSettings(OportunidadSettingsUpdateDto dto, CancellationToken cancellationToken)
+    {
+        if (dto.VialidadWeight is < 0 or > 1)
+            return BadRequest(new { message = "VialidadWeight must be between 0 and 1." });
+        if (dto.HuffDistanceDecayExponent <= 0)
+            return BadRequest(new { message = "HuffDistanceDecayExponent must be greater than 0." });
+        if (dto.HuffMinDistanceMeters <= 0)
+            return BadRequest(new { message = "HuffMinDistanceMeters must be greater than 0." });
+
+        var settings = await _db.OportunidadSettings.SingleAsync(cancellationToken);
+        settings.VialidadWeight = dto.VialidadWeight;
+        settings.HuffDistanceDecayExponent = dto.HuffDistanceDecayExponent;
+        settings.HuffMinDistanceMeters = dto.HuffMinDistanceMeters;
+        settings.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+        _cache.Remove(OportunidadSettingsProvider.CacheKey);
+
+        return Ok(ToSettingsDto(settings));
+    }
+
+    private static OportunidadSettingsDto ToSettingsDto(OportunidadSettings s) => new()
+    {
+        VialidadWeight = s.VialidadWeight,
+        HuffDistanceDecayExponent = s.HuffDistanceDecayExponent,
+        HuffMinDistanceMeters = s.HuffMinDistanceMeters,
+        UpdatedAt = s.UpdatedAt
+    };
+
     // GET /api/geomarketing/oportunidad?giro=convenience_store&swLat=&swLng=&neLat=&neLng= —
     // "mapa de oportunidad" v1 (ver el plan aprobado): habitantes por tienda del giro en un radio
     // de 1 km alrededor de cada AGEB del viewport, con percentil calculado DENTRO del viewport
@@ -647,6 +696,8 @@ public class GeomarketingController : ControllerBase
 
         try
         {
+            var settings = await _oportunidadSettingsProvider.GetAsync(cancellationToken);
+
             var agebs = await _db.AgebPopulations.AsNoTracking()
                 .Where(a => a.Boundary.Intersects(bbox))
                 .ToListAsync(cancellationToken);
@@ -677,7 +728,7 @@ public class GeomarketingController : ControllerBase
                     {
                         Cvegeo = a.Cvegeo,
                         Boundary = ToGeoJsonElement(a.Boundary),
-                        Puntaje = OportunidadScoring.Blend(s.DemandaPercentil, s.VialidadScore),
+                        Puntaje = OportunidadScoring.Blend(s.DemandaPercentil, s.VialidadScore, settings.VialidadWeight),
                         DemandaPercentil = s.DemandaPercentil,
                         Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, s.VialidadScore),
                         PoblacionVecindad = s.PoblacionVecindad,

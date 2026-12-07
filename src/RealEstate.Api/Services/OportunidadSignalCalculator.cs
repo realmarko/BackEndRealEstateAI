@@ -30,19 +30,6 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     // connected" is asked over the same neighborhood the demand/oferta signals already cover.
     public const double NeighborhoodRadiusMeters = 1000;
 
-    // Classic retail-gravity-model default (Huff 1964's own applications, and most textbook
-    // treatments, use 2 absent a locally-fitted value) — provisional like every other numeric
-    // threshold in this codebase's BusinessTypeCriteria catalog: there's no local sales/footfall
-    // data yet to calibrate against, so this is a defensible starting point, not a measured one.
-    private const double HuffDistanceDecayExponent = 2.0;
-
-    // Floor applied to every Huff distance (to the candidate site AND to each competitor) — without
-    // it, a population point sitting almost exactly on top of the candidate site (its own AGEB
-    // centroid, distance ~0) would get an attraction score approaching infinity and swamp the
-    // whole calculation. 150 m is roughly half a city block: close enough to read as "right here"
-    // without letting the formula divide by (near) zero.
-    private const double HuffMinDistanceMeters = 150.0;
-
     // Same timeout AppreciationPotentialService.ConnectivitySignalTimeout uses, same reasoning:
     // Overpass's free mirrors are occasionally all slow or down at once.
     private static readonly TimeSpan ConnectivitySignalTimeout = TimeSpan.FromSeconds(8);
@@ -50,17 +37,20 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     private readonly IDbContextFactory<ApplicationDbContext> _dbContextFactory;
     private readonly IDenueService _denueService;
     private readonly IRoadNetworkService _roadNetworkService;
+    private readonly IOportunidadSettingsProvider _settingsProvider;
     private readonly ILogger<OportunidadSignalCalculator> _logger;
 
     public OportunidadSignalCalculator(
         IDbContextFactory<ApplicationDbContext> dbContextFactory,
         IDenueService denueService,
         IRoadNetworkService roadNetworkService,
+        IOportunidadSettingsProvider settingsProvider,
         ILogger<OportunidadSignalCalculator> logger)
     {
         _dbContextFactory = dbContextFactory;
         _denueService = denueService;
         _roadNetworkService = roadNetworkService;
+        _settingsProvider = settingsProvider;
         _logger = logger;
     }
 
@@ -68,10 +58,12 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     {
         var neighborsTask = FetchNeighborsAsync(cvegeo, lat, lng, cancellationToken);
         var competitorsTask = FetchCompetitorsAsync(cvegeo, giro, lat, lng, cancellationToken);
-        await Task.WhenAll(neighborsTask, competitorsTask);
+        var settingsTask = _settingsProvider.GetAsync(cancellationToken);
+        await Task.WhenAll(neighborsTask, competitorsTask, settingsTask);
 
         var neighbors = neighborsTask.Result;
         var competitors = competitorsTask.Result;
+        var settings = settingsTask.Result;
 
         int? poblacionVecindad = neighbors is null ? null : neighbors.Sum(n => n.Population);
         int neighborCount = neighbors?.Count ?? 0;
@@ -80,7 +72,9 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
         // Huff needs a population to distribute (neighbors) but, like Puntaje's own ?? 0 fallback
         // below, treats a failed DENUE lookup as "no known competition" rather than invalidating
         // the whole estimate — same simplification the pre-Huff habPorTienda ratio already made.
-        double? huffCapturedDemand = neighbors is null ? null : ComputeHuffCapturedDemand(neighbors, competitors ?? new List<DenueEstablishment>());
+        double? huffCapturedDemand = neighbors is null
+            ? null
+            : ComputeHuffCapturedDemand(neighbors, competitors ?? new List<DenueEstablishment>(), settings.HuffDistanceDecayExponent, settings.HuffMinDistanceMeters);
 
         return new DemandSignal(poblacionVecindad, neighborCount, ofertaVecindad, huffCapturedDemand);
     }
@@ -126,23 +120,24 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     // the hypothetical new one and every real competitor — pulls demand purely by distance).
     // For each nearby AGEB (treated as a population point at its own centroid), splits its
     // population between the candidate site and every real competitor in proportion to
-    // 1/distance^HuffDistanceDecayExponent, then sums the share the candidate site would capture
+    // 1/distance^distanceDecayExponent, then sums the share the candidate site would capture
     // across every population point — a single number of "people" instead of a raw competitor
     // count, because it accounts for HOW CLOSE each competitor actually is, not just whether one
-    // exists somewhere in the same 1,000 m radius.
-    private static double ComputeHuffCapturedDemand(List<NearbyAgeb> neighbors, List<DenueEstablishment> competitors)
+    // exists somewhere in the same 1,000 m radius. distanceDecayExponent/minDistanceMeters come
+    // from OportunidadSettings (admin-editable), not a fixed constant — see its own comment.
+    private static double ComputeHuffCapturedDemand(List<NearbyAgeb> neighbors, List<DenueEstablishment> competitors, double distanceDecayExponent, double minDistanceMeters)
     {
         double captured = 0;
 
         foreach (var neighbor in neighbors)
         {
-            var newSiteAttraction = 1.0 / Math.Pow(Math.Max(neighbor.DistanceMeters, HuffMinDistanceMeters), HuffDistanceDecayExponent);
+            var newSiteAttraction = 1.0 / Math.Pow(Math.Max(neighbor.DistanceMeters, minDistanceMeters), distanceDecayExponent);
             var totalAttraction = newSiteAttraction;
 
             foreach (var competitor in competitors)
             {
-                var distance = Math.Max(GeoFactory.DistanceMeters(neighbor.Lat, neighbor.Lng, competitor.Lat, competitor.Lng), HuffMinDistanceMeters);
-                totalAttraction += 1.0 / Math.Pow(distance, HuffDistanceDecayExponent);
+                var distance = Math.Max(GeoFactory.DistanceMeters(neighbor.Lat, neighbor.Lng, competitor.Lat, competitor.Lng), minDistanceMeters);
+                totalAttraction += 1.0 / Math.Pow(distance, distanceDecayExponent);
             }
 
             var probabilityChoosesNewSite = newSiteAttraction / totalAttraction;
@@ -152,7 +147,7 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
         return Math.Round(captured, 1);
     }
 
-    // Weight 25% of Puntaje (see OportunidadScoring.VialidadWeight): real vialidad
+    // Weighted into Puntaje per OportunidadSettings.VialidadWeight (admin-editable): real vialidad
     // principal/transporte público nearby, not DENUE or Google — same OSM/Overpass source and
     // same 100/50/0 scoring AppreciationPotentialService.AddConnectivitySignalAsync already uses
     // for its own conectividad signal, so "well connected" means the same thing in both features.

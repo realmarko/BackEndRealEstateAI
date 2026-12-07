@@ -5,31 +5,32 @@ namespace RealEstate.Api.Services;
 // formula instead of two that could silently drift apart.
 public static class OportunidadScoring
 {
-    // Vialidad/acceso weight in the final Puntaje (sección 2.2 del spec original). The other 75%
-    // is the habPorTienda percentile (viewport- or region-scoped depending on the caller) — demand
-    // still carries most of the score, vialidad tips it toward or away from zones that are (or
-    // aren't) realistically reachable.
-    public const double VialidadWeight = 0.25;
+    // Original, never-measured starting point for vialidad/acceso's weight in the final Puntaje —
+    // only used to seed OportunidadSettings' single row (see its migration). The live weight
+    // always comes from that row (admin-editable via GeomarketingController's settings
+    // endpoints), never this constant, so Blend takes it as a parameter instead.
+    public const double DefaultVialidadWeight = 0.25;
 
     // Blends in vialidad only when both signals have real data — a demand-only AGEB (no neighbor
     // population to rank with) has no base to blend onto, and a vialidad-less one just keeps the
     // pure demand percentile instead of silently treating "couldn't check" as "no vialidad"
     // (which would unfairly drag its score toward 0).
-    public static double? Blend(double? demandaPercentil, double? vialidadScore) =>
+    public static double? Blend(double? demandaPercentil, double? vialidadScore, double vialidadWeight) =>
         (demandaPercentil, vialidadScore) switch
         {
             (null, _) => null,
             (var d, null) => d,
-            (var d, var v) => Math.Round(d!.Value * (1 - VialidadWeight) + v!.Value * VialidadWeight, 1)
+            (var d, var v) => Math.Round(d!.Value * (1 - vialidadWeight) + v!.Value * vialidadWeight, 1)
         };
 
     // Confianza combina cuántos AGEB vecinos aportaron población (más vecinos = estimación de
     // poblacionVecindad menos sensible a un solo AGEB atípico), si la búsqueda DENUE de oferta
     // funcionó para este AGEB — un 0 real de competidores pesa igual que encontrar varios; solo
     // un OfertaVecindad nulo (falla de la llamada) resta confianza — y, más suave (0.8 en vez de
-    // 0.5: vialidad es 25% de Puntaje, no la mitad del cálculo como oferta), si la señal de
-    // vialidad también se pudo calcular — de lo contrario Puntaje ya cayó de vuelta al percentil
-    // de demanda solo, y confianza debe reflejar que ese 25% quedó sin verificar.
+    // 0.5: vialidad pesa menos que la demanda en Puntaje, aunque el peso exacto ahora es
+    // ajustable — ver OportunidadSettings), si la señal de vialidad también se pudo calcular —
+    // de lo contrario Puntaje ya cayó de vuelta al percentil de demanda solo, y confianza debe
+    // reflejar que esa parte quedó sin verificar.
     public static double? Confianza(int? poblacionVecindad, int neighborCount, int? ofertaVecindad, double? vialidadScore) =>
         poblacionVecindad is null
             ? null

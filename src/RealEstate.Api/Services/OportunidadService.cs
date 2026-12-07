@@ -19,10 +19,12 @@ public interface IOportunidadService
 public class OportunidadService : IOportunidadService
 {
     private readonly IOportunidadSignalCalculator _signalCalculator;
+    private readonly IOportunidadSettingsProvider _settingsProvider;
 
-    public OportunidadService(IOportunidadSignalCalculator signalCalculator)
+    public OportunidadService(IOportunidadSignalCalculator signalCalculator, IOportunidadSettingsProvider settingsProvider)
     {
         _signalCalculator = signalCalculator;
+        _settingsProvider = settingsProvider;
     }
 
     // VialidadScore null means the Overpass check failed/timed out for this AGEB — excluded from
@@ -33,8 +35,14 @@ public class OportunidadService : IOportunidadService
 
     public async Task<List<OportunidadDto>> AnalyzeAsync(List<AgebPopulation> agebsInView, BusinessTypeCriteria giro, CancellationToken cancellationToken = default)
     {
-        var rawTasks = agebsInView.Select(a => ComputeRawAsync(a, giro, cancellationToken));
-        var raw = await Task.WhenAll(rawTasks);
+        // Materialized once (ToList) — each entry starts its own task immediately; re-enumerating
+        // a lazy Select here would re-run ComputeRawAsync (and its DENUE/Overpass calls) a second
+        // time per AGEB.
+        var rawTasks = agebsInView.Select(a => ComputeRawAsync(a, giro, cancellationToken)).ToList();
+        var settingsTask = _settingsProvider.GetAsync(cancellationToken);
+        await Task.WhenAll(rawTasks.Cast<Task>().Append(settingsTask));
+        var raw = rawTasks.Select(t => t.Result).ToArray();
+        var settings = settingsTask.Result;
 
         // Percentil DENTRO del viewport visible, no region-wide — ver OportunidadRecomputeService
         // para el cálculo region-wide que GetOportunidad prefiere cuando ya existe. Ranked by
@@ -53,17 +61,17 @@ public class OportunidadService : IOportunidadService
             demandPercentileByCvegeo[ranked[i].Cvegeo] = rankedCount > 1 ? Math.Round(i / (double)(rankedCount - 1) * 100, 1) : 50.0;
         }
 
-        return raw.Select(r => ToDto(r, demandPercentileByCvegeo)).ToList();
+        return raw.Select(r => ToDto(r, demandPercentileByCvegeo, settings.VialidadWeight)).ToList();
     }
 
-    private static OportunidadDto ToDto(RawSignal r, Dictionary<string, double> demandPercentileByCvegeo)
+    private static OportunidadDto ToDto(RawSignal r, Dictionary<string, double> demandPercentileByCvegeo, double vialidadWeight)
     {
         var demandPercentile = demandPercentileByCvegeo.TryGetValue(r.Cvegeo, out var p) ? p : (double?)null;
 
         return new OportunidadDto
         {
             Cvegeo = r.Cvegeo,
-            Puntaje = OportunidadScoring.Blend(demandPercentile, r.VialidadScore),
+            Puntaje = OportunidadScoring.Blend(demandPercentile, r.VialidadScore, vialidadWeight),
             DemandaPercentil = demandPercentile,
             Confianza = OportunidadScoring.Confianza(r.PoblacionVecindad, r.NeighborCount, r.OfertaVecindad, r.VialidadScore),
             PoblacionVecindad = r.PoblacionVecindad,

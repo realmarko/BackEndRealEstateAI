@@ -102,6 +102,25 @@ public class OportunidadDto
     public string Explanation { get; set; } = string.Empty;
 }
 
+// The tunable knobs behind Puntaje/Huff — see OportunidadSettings' own comments for what each one
+// does. Read-only for anonymous visitors (GeomarketingController.GetOportunidadSettings, same
+// "powers a live calculation, so it's not a secret" reasoning as BusinessTypeCriteriaController's
+// own GET), admin-editable via the matching PUT.
+public class OportunidadSettingsDto
+{
+    public double VialidadWeight { get; set; }
+    public double HuffDistanceDecayExponent { get; set; }
+    public double HuffMinDistanceMeters { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+public class OportunidadSettingsUpdateDto
+{
+    public double VialidadWeight { get; set; }
+    public double HuffDistanceDecayExponent { get; set; }
+    public double HuffMinDistanceMeters { get; set; }
+}
+
 // One row per giro that has at least one precomputed OportunidadScore — lets an admin see, per
 // giro, whether/when the region-wide recompute last ran, without a separate in-memory tracker
 // that could drift from what's actually in the table.

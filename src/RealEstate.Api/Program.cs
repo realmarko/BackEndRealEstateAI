@@ -104,6 +104,7 @@ builder.Services.AddScoped<IAppreciationPotentialService, AppreciationPotentialS
 // HttpClient. IOportunidadSignalCalculator holds the actual DENUE/Overpass/población lookups,
 // shared between the live per-viewport path (IOportunidadService) and the region-wide
 // precompute (IOportunidadRecomputeService) below.
+builder.Services.AddScoped<IOportunidadSettingsProvider, OportunidadSettingsProvider>();
 builder.Services.AddScoped<IOportunidadSignalCalculator, OportunidadSignalCalculator>();
 builder.Services.AddScoped<IOportunidadService, OportunidadService>();
 builder.Services.AddScoped<IOportunidadRecomputeService, OportunidadRecomputeService>();

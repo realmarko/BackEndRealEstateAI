@@ -39,6 +39,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<CadenaPerfil> CadenaPerfiles => Set<CadenaPerfil>();
     public DbSet<CadenaCriterio> CadenaCriterios => Set<CadenaCriterio>();
     public DbSet<OportunidadScore> OportunidadScores => Set<OportunidadScore>();
+    public DbSet<OportunidadSettings> OportunidadSettings => Set<OportunidadSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -313,6 +314,22 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             // Looked up by GiroKey alone in GetOportunidad (filtered further by the AGEBs in
             // view) and by GiroKey alone in the recompute's own delete-then-insert.
             entity.HasIndex(s => s.GiroKey);
+        });
+
+        builder.Entity<OportunidadSettings>(entity =>
+        {
+            // Single row (Id always 1) — seeded here so a fresh database (or this migration,
+            // applied to an existing one) always has exactly one row for
+            // OportunidadSettingsProvider.GetAsync's SingleAsync to find, same pattern as any
+            // other seed-data HasData call in this file.
+            entity.HasData(new OportunidadSettings
+            {
+                Id = 1,
+                VialidadWeight = 0.25, // matches OportunidadScoring.DefaultVialidadWeight
+                HuffDistanceDecayExponent = 2.0,
+                HuffMinDistanceMeters = 150.0,
+                UpdatedAt = new DateTime(2026, 12, 7, 0, 0, 0, DateTimeKind.Utc)
+            });
         });
 
         builder.Entity<MunicipalBoundary>(entity =>
