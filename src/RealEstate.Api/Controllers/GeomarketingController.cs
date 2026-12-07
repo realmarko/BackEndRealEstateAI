@@ -591,6 +591,23 @@ public class GeomarketingController : ControllerBase
     // stays its own constant instead of reusing MaxAppreciationPotentialAgebs.
     private const int MaxOportunidadAgebs = 16;
 
+    // GET /api/geomarketing/oportunidad/available-giros — public (same anonymous access as the
+    // rest of this controller): which BusinessTypeCriteria.Key values already have a region-wide
+    // OportunidadRecomputeService run behind them. The map's giro picker uses this to hide a giro
+    // that would otherwise silently fall back to the live, viewport-scoped percentile — a real
+    // recompute always covers every AgebPopulation in one pass (see RecomputeAsync), so "has any
+    // row at all" already means "fully covered", not partially.
+    [HttpGet("oportunidad/available-giros")]
+    public async Task<ActionResult<List<string>>> GetAvailableOportunidadGiros(CancellationToken cancellationToken)
+    {
+        var keys = await _db.OportunidadScores
+            .Select(s => s.GiroKey)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return Ok(keys);
+    }
+
     // GET /api/geomarketing/oportunidad?giro=convenience_store&swLat=&swLng=&neLat=&neLng= —
     // "mapa de oportunidad" v1 (ver el plan aprobado): habitantes por tienda del giro en un radio
     // de 1 km alrededor de cada AGEB del viewport, con percentil calculado DENTRO del viewport
