@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO;
 using Npgsql;
@@ -44,6 +46,7 @@ public class GeomarketingController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly IMemoryCache _cache;
     private readonly ILogger<GeomarketingController> _logger;
+    private readonly IServiceScopeFactory _scopeFactory;
 
     public GeomarketingController(
         IDenueService denueService,
@@ -52,7 +55,8 @@ public class GeomarketingController : ControllerBase
         IOportunidadService oportunidadService,
         ApplicationDbContext db,
         IMemoryCache cache,
-        ILogger<GeomarketingController> logger)
+        ILogger<GeomarketingController> logger,
+        IServiceScopeFactory scopeFactory)
     {
         _denueService = denueService;
         _populationDensityService = populationDensityService;
@@ -61,6 +65,7 @@ public class GeomarketingController : ControllerBase
         _db = db;
         _cache = cache;
         _logger = logger;
+        _scopeFactory = scopeFactory;
     }
 
     private static JsonElement ToGeoJsonElement(Geometry geometry)
@@ -632,20 +637,55 @@ public class GeomarketingController : ControllerBase
             if (agebs.Count > MaxOportunidadAgebs)
                 return BadRequest(new { message = $"Too many census zones in view ({agebs.Count}) — zoom in further to use the opportunity-map layer (max {MaxOportunidadAgebs})." });
 
-            var scores = await _oportunidadService.AnalyzeAsync(agebs, giroCriteria, cancellationToken);
+            var cvegeosInView = agebs.Select(a => a.Cvegeo).ToList();
+            var precomputed = await _db.OportunidadScores.AsNoTracking()
+                .Where(s => s.GiroKey == giro && cvegeosInView.Contains(s.Cvegeo))
+                .ToDictionaryAsync(s => s.Cvegeo, cancellationToken);
 
-            var result = agebs.Select((a, i) => new OportunidadDto
+            // Only used when EVERY AGEB in view already has a region-wide row for this giro —
+            // mixing a region-wide percentile for some AGEBs with a viewport-only one for others
+            // in the same response would make Puntaje incomparable AGEB-to-AGEB, defeating the
+            // point of ranking them against each other at all. Falls back to the live,
+            // viewport-scoped calculation (OportunidadService, unchanged) for any giro/area the
+            // admin hasn't recomputed yet via the endpoints below.
+            var usePrecomputed = agebs.Count > 0 && agebs.All(a => precomputed.TryGetValue(a.Cvegeo, out var s) && s.DemandaPercentil is not null);
+
+            List<OportunidadDto> result;
+            if (usePrecomputed)
             {
-                Cvegeo = a.Cvegeo,
-                Boundary = ToGeoJsonElement(a.Boundary),
-                Puntaje = scores[i].Puntaje,
-                DemandaPercentil = scores[i].DemandaPercentil,
-                Confianza = scores[i].Confianza,
-                PoblacionVecindad = scores[i].PoblacionVecindad,
-                OfertaVecindad = scores[i].OfertaVecindad,
-                VialidadScore = scores[i].VialidadScore,
-                Explanation = scores[i].Explanation
-            }).ToList();
+                result = agebs.Select(a =>
+                {
+                    var s = precomputed[a.Cvegeo];
+                    return new OportunidadDto
+                    {
+                        Cvegeo = a.Cvegeo,
+                        Boundary = ToGeoJsonElement(a.Boundary),
+                        Puntaje = OportunidadScoring.Blend(s.DemandaPercentil, s.VialidadScore),
+                        DemandaPercentil = s.DemandaPercentil,
+                        Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, s.VialidadScore),
+                        PoblacionVecindad = s.PoblacionVecindad,
+                        OfertaVecindad = s.OfertaVecindad,
+                        VialidadScore = s.VialidadScore,
+                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.VialidadExplanation, regionWide: true)
+                    };
+                }).ToList();
+            }
+            else
+            {
+                var scores = await _oportunidadService.AnalyzeAsync(agebs, giroCriteria, cancellationToken);
+                result = agebs.Select((a, i) => new OportunidadDto
+                {
+                    Cvegeo = a.Cvegeo,
+                    Boundary = ToGeoJsonElement(a.Boundary),
+                    Puntaje = scores[i].Puntaje,
+                    DemandaPercentil = scores[i].DemandaPercentil,
+                    Confianza = scores[i].Confianza,
+                    PoblacionVecindad = scores[i].PoblacionVecindad,
+                    OfertaVecindad = scores[i].OfertaVecindad,
+                    VialidadScore = scores[i].VialidadScore,
+                    Explanation = scores[i].Explanation
+                }).ToList();
+            }
 
             return Ok(result);
         }
@@ -654,5 +694,58 @@ public class GeomarketingController : ControllerBase
             _logger.LogError(ex, "Failed to compute oportunidad in bounds {SwLat},{SwLng} - {NeLat},{NeLng}", swLat, swLng, neLat, neLng);
             return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Could not load opportunity data right now." });
         }
+    }
+
+    // POST /api/geomarketing/oportunidad/recompute?giro=convenience_store — admin-only, recomputes
+    // DemandaPercentil/VialidadScore region-wide (every AgebPopulation, not just one viewport) for
+    // one giro, or every giro in BusinessTypeCriteria when giro is omitted. Not a scheduled job: a
+    // full run makes one DENUE call per AGEB per giro plus one Overpass call per AGEB — thousands
+    // of calls against free, rate-limited external APIs — so it's triggered by an admin
+    // deliberately, same operational pattern as ListingsController's own
+    // BackfillViabilityMatches, not something that should run unattended on a timer yet. Fires in
+    // the background via its own DI scope (not this request's _db, which is disposed the moment
+    // this action returns) and returns immediately — same reasoning as BackfillViabilityMatches.
+    [Authorize(Roles = "Admin")]
+    [HttpPost("oportunidad/recompute")]
+    public IActionResult RecomputeOportunidad([FromQuery] string? giro)
+    {
+        _ = Task.Run(async () =>
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var recomputeService = scope.ServiceProvider.GetRequiredService<IOportunidadRecomputeService>();
+            var logger = scope.ServiceProvider.GetRequiredService<ILogger<GeomarketingController>>();
+            try
+            {
+                await recomputeService.RecomputeAsync(giro, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Oportunidad recompute failed for giro {Giro}", giro);
+            }
+        });
+
+        return Accepted(new { message = "Recompute started in the background — check the logs for completion, or poll oportunidad/recompute-status.", giro });
+    }
+
+    // GET /api/geomarketing/oportunidad/recompute-status — last-computed timestamp and AGEB count
+    // per giro, read straight from OportunidadScore instead of a separate in-memory tracker that
+    // could drift from what's actually in the table. A giro missing from this list has never been
+    // recomputed, which GetOportunidad already treats the same as "not precomputed yet" by
+    // falling back to the live per-viewport calculation.
+    [Authorize(Roles = "Admin")]
+    [HttpGet("oportunidad/recompute-status")]
+    public async Task<ActionResult<List<OportunidadRecomputeStatusDto>>> GetOportunidadRecomputeStatus(CancellationToken cancellationToken)
+    {
+        var status = await _db.OportunidadScores
+            .GroupBy(s => s.GiroKey)
+            .Select(g => new OportunidadRecomputeStatusDto
+            {
+                GiroKey = g.Key,
+                AgebCount = g.Count(),
+                LastComputedAt = g.Max(s => s.ComputedAt)
+            })
+            .ToListAsync(cancellationToken);
+
+        return Ok(status);
     }
 }

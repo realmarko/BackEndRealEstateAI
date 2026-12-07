@@ -2413,6 +2413,59 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("municipal_boundaries", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.OportunidadScore", b =>
+                {
+                    b.Property<string>("Cvegeo")
+                        .HasMaxLength(13)
+                        .HasColumnType("character varying(13)")
+                        .HasColumnName("cvegeo");
+
+                    b.Property<string>("GiroKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("giro_key");
+
+                    b.Property<DateTime>("ComputedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("computed_at");
+
+                    b.Property<double?>("DemandaPercentil")
+                        .HasColumnType("double precision")
+                        .HasColumnName("demanda_percentil");
+
+                    b.Property<double?>("HabPorTienda")
+                        .HasColumnType("double precision")
+                        .HasColumnName("hab_por_tienda");
+
+                    b.Property<int>("NeighborCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("neighbor_count");
+
+                    b.Property<int?>("OfertaVecindad")
+                        .HasColumnType("integer")
+                        .HasColumnName("oferta_vecindad");
+
+                    b.Property<int?>("PoblacionVecindad")
+                        .HasColumnType("integer")
+                        .HasColumnName("poblacion_vecindad");
+
+                    b.Property<string>("VialidadExplanation")
+                        .HasColumnType("text")
+                        .HasColumnName("vialidad_explanation");
+
+                    b.Property<double?>("VialidadScore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("vialidad_score");
+
+                    b.HasKey("Cvegeo", "GiroKey")
+                        .HasName("pk_oportunidad_scores");
+
+                    b.HasIndex("GiroKey")
+                        .HasDatabaseName("ix_oportunidad_scores_giro_key");
+
+                    b.ToTable("oportunidad_scores", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.PageView", b =>
                 {
                     b.Property<Guid>("Id")

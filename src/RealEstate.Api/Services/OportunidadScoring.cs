@@ -1,0 +1,49 @@
+namespace RealEstate.Api.Services;
+
+// Puntaje/Confianza/Explanation math shared by OportunidadService's live per-viewport path and
+// GeomarketingController's region-wide precomputed path — one implementation of the blend
+// formula instead of two that could silently drift apart.
+public static class OportunidadScoring
+{
+    // Vialidad/acceso weight in the final Puntaje (sección 2.2 del spec original). The other 75%
+    // is the habPorTienda percentile (viewport- or region-scoped depending on the caller) — demand
+    // still carries most of the score, vialidad tips it toward or away from zones that are (or
+    // aren't) realistically reachable.
+    public const double VialidadWeight = 0.25;
+
+    // Blends in vialidad only when both signals have real data — a demand-only AGEB (no neighbor
+    // population to rank with) has no base to blend onto, and a vialidad-less one just keeps the
+    // pure demand percentile instead of silently treating "couldn't check" as "no vialidad"
+    // (which would unfairly drag its score toward 0).
+    public static double? Blend(double? demandaPercentil, double? vialidadScore) =>
+        (demandaPercentil, vialidadScore) switch
+        {
+            (null, _) => null,
+            (var d, null) => d,
+            (var d, var v) => Math.Round(d!.Value * (1 - VialidadWeight) + v!.Value * VialidadWeight, 1)
+        };
+
+    // Confianza combina cuántos AGEB vecinos aportaron población (más vecinos = estimación de
+    // poblacionVecindad menos sensible a un solo AGEB atípico), si la búsqueda DENUE de oferta
+    // funcionó para este AGEB — un 0 real de competidores pesa igual que encontrar varios; solo
+    // un OfertaVecindad nulo (falla de la llamada) resta confianza — y, más suave (0.8 en vez de
+    // 0.5: vialidad es 25% de Puntaje, no la mitad del cálculo como oferta), si la señal de
+    // vialidad también se pudo calcular — de lo contrario Puntaje ya cayó de vuelta al percentil
+    // de demanda solo, y confianza debe reflejar que ese 25% quedó sin verificar.
+    public static double? Confianza(int? poblacionVecindad, int neighborCount, int? ofertaVecindad, double? vialidadScore) =>
+        poblacionVecindad is null
+            ? null
+            : Math.Round(Math.Clamp(neighborCount / 3.0, 0, 1) * (ofertaVecindad is null ? 0.5 : 1.0) * (vialidadScore is null ? 0.8 : 1.0) * 100, 0);
+
+    public static string Explanation(int? poblacionVecindad, int? ofertaVecindad, string? vialidadExplanation, bool regionWide)
+    {
+        var baseExplanation = (poblacionVecindad, ofertaVecindad) switch
+        {
+            (null, _) => "Sin AGEB vecinos con población registrada en este radio.",
+            (var pop, null) => $"Población de vecindad: {pop:N0} hab. en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m. No se pudo consultar la oferta cercana (DENUE).",
+            (var pop, var ofe) => $"Población de vecindad: {pop:N0} hab., {ofe:N0} tiendas de este giro en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m."
+        };
+        var withVialidad = vialidadExplanation is { } v ? $"{baseExplanation} {v}" : baseExplanation;
+        return regionWide ? $"{withVialidad} Percentil calculado contra toda la zona de cobertura." : withVialidad;
+    }
+}

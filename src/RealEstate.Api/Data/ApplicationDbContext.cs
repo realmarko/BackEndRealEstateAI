@@ -38,6 +38,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<Cadena> Cadenas => Set<Cadena>();
     public DbSet<CadenaPerfil> CadenaPerfiles => Set<CadenaPerfil>();
     public DbSet<CadenaCriterio> CadenaCriterios => Set<CadenaCriterio>();
+    public DbSet<OportunidadScore> OportunidadScores => Set<OportunidadScore>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -302,6 +303,16 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             // GIST, not the default B-tree — required for PostGIS's ST_Contains to use an index
             // instead of scanning every AGEB polygon on every opportunity-analysis map click.
             entity.HasIndex(a => a.Boundary).HasMethod("GIST");
+        });
+
+        builder.Entity<OportunidadScore>(entity =>
+        {
+            entity.HasKey(s => new { s.Cvegeo, s.GiroKey });
+            entity.Property(s => s.Cvegeo).HasMaxLength(13);
+            entity.Property(s => s.GiroKey).HasMaxLength(100);
+            // Looked up by GiroKey alone in GetOportunidad (filtered further by the AGEBs in
+            // view) and by GiroKey alone in the recompute's own delete-then-insert.
+            entity.HasIndex(s => s.GiroKey);
         });
 
         builder.Entity<MunicipalBoundary>(entity =>

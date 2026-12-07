@@ -93,6 +93,16 @@ public class OportunidadDto
     public string Explanation { get; set; } = string.Empty;
 }
 
+// One row per giro that has at least one precomputed OportunidadScore — lets an admin see, per
+// giro, whether/when the region-wide recompute last ran, without a separate in-memory tracker
+// that could drift from what's actually in the table.
+public class OportunidadRecomputeStatusDto
+{
+    public string GiroKey { get; set; } = string.Empty;
+    public int AgebCount { get; set; }
+    public DateTime LastComputedAt { get; set; }
+}
+
 // Single-point counterpart to AppreciationPotentialDto — same Score/Explanations, no
 // Cvegeo/Boundary (the caller already knows which point it asked about, and a full AGEB polygon
 // is wasted payload for a single-property lookup like the comparison page).
