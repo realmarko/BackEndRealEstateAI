@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NetTopologySuite.Geometries;
 using RealEstate.Api.Data;
 using RealEstate.Api.Extensions;
 
@@ -8,8 +9,11 @@ namespace RealEstate.Api.Services;
 // carried along so a caller never needs a second round trip for either. Lat/Lng are this AGEB's
 // OWN centroid (not the query point's) — OportunidadSignalCalculator's Huff-model demand split
 // needs each neighbor's own position to measure its distance to a THIRD point (a competitor),
-// which DistanceMeters (distance to the query point only) can't answer.
-public record NearbyAgeb(string Cvegeo, int Population, double? SocioeconomicScore, double Lat, double Lng, double DistanceMeters);
+// which DistanceMeters (distance to the query point only) can't answer. Boundary is this AGEB's
+// own real polygon — OportunidadSignalCalculator's competitor filter uses the UNION of every
+// neighbor's Boundary as the real "vecindad" shape, not just a circle around the query point
+// (a circle can include a point administratively outside the zone, e.g. across a highway).
+public record NearbyAgeb(string Cvegeo, int Population, double? SocioeconomicScore, double Lat, double Lng, double DistanceMeters, Geometry Boundary);
 
 // Shared by AppreciationPotentialService (its own "socioeconomic convergence" signal) and
 // OportunidadService ("población de vecindad" for the mapa de oportunidad) — both need "AGEBs
@@ -44,7 +48,7 @@ public static class AgebNeighborhood
             .Select(a =>
             {
                 var centroid = a.Boundary.Centroid;
-                return new NearbyAgeb(a.Cvegeo, a.Population, a.SocioeconomicScore, centroid.Y, centroid.X, GeoFactory.DistanceMeters(lat, lng, centroid.Y, centroid.X));
+                return new NearbyAgeb(a.Cvegeo, a.Population, a.SocioeconomicScore, centroid.Y, centroid.X, GeoFactory.DistanceMeters(lat, lng, centroid.Y, centroid.X), a.Boundary);
             })
             .Where(a => a.DistanceMeters <= radiusMeters)
             .OrderBy(a => a.DistanceMeters)

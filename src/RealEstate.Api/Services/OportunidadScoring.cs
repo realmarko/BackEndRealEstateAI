@@ -36,13 +36,20 @@ public static class OportunidadScoring
             ? null
             : Math.Round(Math.Clamp(neighborCount / 3.0, 0, 1) * (ofertaVecindad is null ? 0.5 : 1.0) * (vialidadScore is null ? 0.8 : 1.0) * 100, 0);
 
-    public static string Explanation(int? poblacionVecindad, int? ofertaVecindad, double? huffCapturedDemand, string? vialidadExplanation, bool regionWide)
+    public static string Explanation(int? poblacionVecindad, int? ofertaVecindad, int? ofertaEnPoligono, string? ofertaDataSource, double? huffCapturedDemand, string? vialidadExplanation, bool regionWide)
     {
         var baseExplanation = (poblacionVecindad, ofertaVecindad) switch
         {
             (null, _) => "Sin AGEB vecinos con población registrada en este radio.",
             (var pop, null) => $"Población de vecindad: {pop:N0} hab. en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m. No se pudo consultar la oferta cercana (DENUE).",
-            (var pop, var ofe) => $"Población de vecindad: {pop:N0} hab., {ofe:N0} tiendas de este giro en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m."
+            // DENUE (el directorio de INEGI) a veces no tiene registrada una tienda que sí existe
+            // (ver OportunidadSignalCalculator.FetchCompetitorsAsync) — cuando Google Places fue
+            // quien realmente encontró la oferta, se marca aquí para que el dato nunca se confunda
+            // con un registro oficial de INEGI. ofertaEnPoligono se menciona solo cuando difiere
+            // de ofertaVecindad (si coinciden, el polígono exacto no añade información nueva) —
+            // así una propiedad en el límite de un AGEB puede ver "0 dentro del polígono exacto"
+            // junto a "3 en el radio" en vez de que un número oculte al otro.
+            (var pop, var ofe) => $"Población de vecindad: {pop:N0} hab., {ofe:N0} tiendas de este giro en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m.{(ofertaDataSource == "google_places" ? " (oferta vía Google Places, DENUE no tenía registro)" : "")}{(ofertaEnPoligono is { } poligono && poligono != ofe ? $" De esas, {poligono:N0} están dentro del polígono exacto de esta zona." : "")}"
         };
         // Huff: cuántas de esas personas elegirían realmente una tienda nueva aquí en vez de la
         // competencia existente, ya tomando en cuenta qué tan cerca está cada una (ver

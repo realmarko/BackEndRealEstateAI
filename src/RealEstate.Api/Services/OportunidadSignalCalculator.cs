@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NetTopologySuite.Geometries;
 using RealEstate.Api.Data;
 using RealEstate.Api.Extensions;
 using RealEstate.Api.Models.Entities;
@@ -7,8 +8,12 @@ namespace RealEstate.Api.Services;
 
 // PoblacionVecindad/OfertaVecindad/HuffCapturedDemand all come out of the same neighbor-AGEB +
 // DENUE-competitor lookup (see ComputeDemandSignalAsync), so they're returned together instead of
-// through three separate calls that would each redo the same DB/DENUE round trip.
-public record DemandSignal(int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad, double? HuffCapturedDemand);
+// through three separate calls that would each redo the same DB/DENUE round trip. OfertaDataSource
+// is "google_places" when DENUE found nothing and the Places fallback is what actually answered
+// (see FetchCompetitorsAsync's own comment) — null when DENUE itself answered (even with a real
+// 0) or when both sources failed/found nothing, same "null means unflagged, not a black box"
+// reasoning as BusinessViabilityDto.CompetitorsDataSource.
+public record DemandSignal(int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad, int? OfertaEnPoligono, string? OfertaDataSource, double? HuffCapturedDemand);
 
 public interface IOportunidadSignalCalculator
 {
@@ -36,6 +41,7 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
 
     private readonly IDbContextFactory<ApplicationDbContext> _dbContextFactory;
     private readonly IDenueService _denueService;
+    private readonly IGooglePlacesService _placesService;
     private readonly IRoadNetworkService _roadNetworkService;
     private readonly IOportunidadSettingsProvider _settingsProvider;
     private readonly ILogger<OportunidadSignalCalculator> _logger;
@@ -43,12 +49,14 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     public OportunidadSignalCalculator(
         IDbContextFactory<ApplicationDbContext> dbContextFactory,
         IDenueService denueService,
+        IGooglePlacesService placesService,
         IRoadNetworkService roadNetworkService,
         IOportunidadSettingsProvider settingsProvider,
         ILogger<OportunidadSignalCalculator> logger)
     {
         _dbContextFactory = dbContextFactory;
         _denueService = denueService;
+        _placesService = placesService;
         _roadNetworkService = roadNetworkService;
         _settingsProvider = settingsProvider;
         _logger = logger;
@@ -62,12 +70,24 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
         await Task.WhenAll(neighborsTask, competitorsTask, settingsTask);
 
         var neighbors = neighborsTask.Result;
-        var competitors = competitorsTask.Result;
+        var (competitors, ofertaDataSource) = competitorsTask.Result;
         var settings = settingsTask.Result;
 
         int? poblacionVecindad = neighbors is null ? null : neighbors.Sum(n => n.Population);
         int neighborCount = neighbors?.Count ?? 0;
+
+        // OfertaVecindad stays radius-based (NeighborhoodRadiusMeters of the centroid) — the
+        // number that actually feeds Huff/Confianza below, because a real shopper doesn't care
+        // whether a store sits on the other side of an AGEB's census boundary. OfertaEnPoligono is
+        // a SEPARATE, purely informational count: how many of those same competitors fall inside
+        // the real "vecindad" shape (the union of every neighbor AGEB's own polygon) rather than
+        // just within the circle — surfaced so a property right at a polygon's edge can show both
+        // "0 within this exact zone" and "3 within the broader radius" instead of just one number
+        // that hides the other. Never used to drive the Huff/Confianza math itself.
         int? ofertaVecindad = competitors?.Count;
+        int? ofertaEnPoligono = neighbors is not null && competitors is { } realCompetitors
+            ? FilterToNeighborhoodShape(realCompetitors, neighbors).Count
+            : null;
 
         // Huff needs a population to distribute (neighbors) but, like Puntaje's own ?? 0 fallback
         // below, treats a failed DENUE lookup as "no known competition" rather than invalidating
@@ -76,7 +96,7 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
             ? null
             : ComputeHuffCapturedDemand(neighbors, competitors ?? new List<DenueEstablishment>(), settings.HuffDistanceDecayExponent, settings.HuffMinDistanceMeters);
 
-        return new DemandSignal(poblacionVecindad, neighborCount, ofertaVecindad, huffCapturedDemand);
+        return new DemandSignal(poblacionVecindad, neighborCount, ofertaVecindad, ofertaEnPoligono, ofertaDataSource, huffCapturedDemand);
     }
 
     private async Task<List<NearbyAgeb>?> FetchNeighborsAsync(string cvegeo, double lat, double lng, CancellationToken cancellationToken)
@@ -99,20 +119,66 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
         }
     }
 
-    private async Task<List<DenueEstablishment>?> FetchCompetitorsAsync(string cvegeo, BusinessTypeCriteria giro, double lat, double lng, CancellationToken cancellationToken)
+    private async Task<(List<DenueEstablishment>? Competitors, string? DataSource)> FetchCompetitorsAsync(string cvegeo, BusinessTypeCriteria giro, double lat, double lng, CancellationToken cancellationToken)
     {
+        List<DenueEstablishment>? establishments;
         try
         {
             // ListNearbyAsync, not CountNearbyAsync — the Huff split needs each competitor's own
             // coordinates, not just how many there are. Same cache entry either way (CountNearbyAsync
             // is implemented as this call's .Count), so this isn't a second DENUE round trip.
-            return await _denueService.ListNearbyAsync(giro.DenueSearchTerm, lat, lng, (int)NeighborhoodRadiusMeters, cancellationToken);
+            establishments = await _denueService.ListNearbyAsync(giro.DenueSearchTerm, lat, lng, (int)NeighborhoodRadiusMeters, cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
             _logger.LogWarning(ex, "Oportunidad: DENUE oferta lookup failed for AGEB {Cvegeo}, giro {Giro}", cvegeo, giro.Key);
-            return null;
+            return (null, null);
         }
+
+        // DENUE's census lags real openings — confirmed live, 2026-12-07, a Tiendas 3B that
+        // genuinely exists (and shows on Google Maps) wasn't registered in DENUE at all for this
+        // AGEB. Same fallback ViabilityAnalysisService.ScoreBusinessAsync's own "Competencia
+        // directa" check already uses, same reasoning: only tried when DENUE found literally
+        // nothing, so this never doubles the call (and its cost) for the common case where DENUE
+        // already answered, and never risks duplicate/mismatched entries from merging two sources.
+        if (establishments.Count == 0)
+        {
+            try
+            {
+                var placesResults = await _placesService.SearchNearbyAsync(giro.DenueSearchTerm, lat, lng, (int)NeighborhoodRadiusMeters, cancellationToken);
+                if (placesResults.Count > 0) return (placesResults, "google_places");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                _logger.LogWarning(ex, "Oportunidad: Google Places oferta fallback failed for AGEB {Cvegeo}, giro {Giro}", cvegeo, giro.Key);
+            }
+        }
+
+        return (establishments, null);
+    }
+
+    // The real neighborhood shape — union of every neighbor AGEB's own polygon (see NearbyAgeb's
+    // own comment for why) — a competitor's point must fall inside this, not just within
+    // NeighborhoodRadiusMeters of the centroid, to count: a circle can include a point
+    // administratively outside the zone (across a highway, in an unrelated colonia on the other
+    // side of a boundary) that a radius alone can't tell apart from one genuinely inside.
+    private static List<DenueEstablishment> FilterToNeighborhoodShape(List<DenueEstablishment> establishments, List<NearbyAgeb> neighbors)
+    {
+        if (establishments.Count == 0 || neighbors.Count == 0) return establishments;
+
+        Geometry neighborhoodShape = neighbors[0].Boundary;
+        for (var i = 1; i < neighbors.Count; i++)
+        {
+            neighborhoodShape = neighborhoodShape.Union(neighbors[i].Boundary);
+        }
+
+        // Covers, not Contains — a competitor address sitting exactly on the line shared by two
+        // neighbor AGEBs (common: many addresses sit along the very street that is the census
+        // boundary) is still genuinely inside the neighborhood, and Contains alone excludes
+        // boundary points.
+        return establishments
+            .Where(e => neighborhoodShape.Covers(GeoFactory.Instance.CreatePoint(new Coordinate(e.Lng, e.Lat))))
+            .ToList();
     }
 
     // Huff (1964) gravity model, simplified to equal "attractiveness" for every store (this app has

@@ -1003,7 +1003,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             oportunidadPuntaje = OportunidadScoring.Blend(oScore.DemandaPercentil, oScore.VialidadScore, vialidadWeight);
             oportunidadConfianza = OportunidadScoring.Confianza(oScore.PoblacionVecindad, oScore.NeighborCount, oScore.OfertaVecindad, oScore.VialidadScore);
-            oportunidadExplanation = OportunidadScoring.Explanation(oScore.PoblacionVecindad, oScore.OfertaVecindad, oScore.HuffCapturedDemand, oScore.VialidadExplanation, regionWide: true);
+            oportunidadExplanation = OportunidadScoring.Explanation(oScore.PoblacionVecindad, oScore.OfertaVecindad, oScore.OfertaEnPoligono, oScore.OfertaDataSource, oScore.HuffCapturedDemand, oScore.VialidadExplanation, regionWide: true);
         }
 
         return new BusinessViabilityDto

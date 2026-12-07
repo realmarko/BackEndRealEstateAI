@@ -85,6 +85,19 @@ public class OportunidadDto
     public int? PoblacionVecindad { get; set; }
     public int? OfertaVecindad { get; set; }
 
+    // Informational only — how many of OfertaVecindad's own competitors fall inside the exact
+    // neighborhood polygon (union of every neighbor AGEB's real boundary) rather than just within
+    // the radius. Never feeds Puntaje/Confianza/Huff (see OportunidadSignalCalculator's own
+    // comment) — shown alongside OfertaVecindad so a property at a polygon's edge can show both
+    // "0 within this exact zone" and "3 within the broader radius" instead of one hiding the
+    // other. Null under the same conditions OfertaVecindad is.
+    public int? OfertaEnPoligono { get; set; }
+
+    // "google_places" when DENUE had nothing registered and Google Places is what actually found
+    // OfertaVecindad (a real business that exists but lags INEGI's own census) — null when DENUE
+    // itself answered. Same reasoning as BusinessViabilityDto.CompetitorsDataSource.
+    public string? OfertaDataSource { get; set; }
+
     // Huff (1964) gravity-model estimate of how many of the people in PoblacionVecindad would
     // realistically pick a NEW store at this AGEB over the real competitors OfertaVecindad only
     // counts — distance-weighted, not a flat per-competitor split (see

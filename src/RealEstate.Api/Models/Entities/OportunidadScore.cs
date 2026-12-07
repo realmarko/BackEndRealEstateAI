@@ -27,6 +27,18 @@ public class OportunidadScore
     public int NeighborCount { get; set; }
     public int? OfertaVecindad { get; set; }
 
+    // Informational only — see OportunidadDto.OfertaEnPoligono's own comment. Never feeds
+    // Puntaje/Confianza/Huff; stored purely so the recomputed Explanation text can mention both
+    // numbers without having to recompute the polygon filter on read.
+    public int? OfertaEnPoligono { get; set; }
+
+    // "google_places" when DENUE had nothing registered and the Places fallback is what actually
+    // found OfertaVecindad (see OportunidadSignalCalculator.FetchCompetitorsAsync) — null when
+    // DENUE itself answered (even with a real 0). Same reasoning as
+    // BusinessViabilityDto.CompetitorsDataSource: never let a Places-sourced count be mistaken for
+    // an official INEGI registration.
+    public string? OfertaDataSource { get; set; }
+
     // Independent of GiroKey (vialidad doesn't depend on the business type) but stored per row
     // anyway — denormalized so a reader of this table never needs a second join, and the extra
     // storage is trivial (a few thousand rows x a double).

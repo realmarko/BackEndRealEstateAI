@@ -2441,6 +2441,14 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("neighbor_count");
 
+                    b.Property<string>("OfertaDataSource")
+                        .HasColumnType("text")
+                        .HasColumnName("oferta_data_source");
+
+                    b.Property<int?>("OfertaEnPoligono")
+                        .HasColumnType("integer")
+                        .HasColumnName("oferta_en_poligono");
+
                     b.Property<int?>("OfertaVecindad")
                         .HasColumnType("integer")
                         .HasColumnName("oferta_vecindad");

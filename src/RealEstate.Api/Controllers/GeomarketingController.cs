@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
+using CsvHelper;
+using CsvHelper.Configuration.Attributes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -657,6 +660,82 @@ public class GeomarketingController : ControllerBase
         UpdatedAt = s.UpdatedAt
     };
 
+    private class OportunidadExportRow
+    {
+        [Name("cvegeo")] public string Cvegeo { get; set; } = string.Empty;
+        [Name("municipio")] public string Municipio { get; set; } = string.Empty;
+        [Name("lat")] public double Lat { get; set; }
+        [Name("lng")] public double Lng { get; set; }
+        [Name("puntaje")] public double? Puntaje { get; set; }
+        [Name("confianza")] public double? Confianza { get; set; }
+        [Name("demanda_percentil")] public double? DemandaPercentil { get; set; }
+        [Name("vialidad_score")] public double? VialidadScore { get; set; }
+        [Name("poblacion_vecindad")] public int? PoblacionVecindad { get; set; }
+        [Name("oferta_vecindad")] public int? OfertaVecindad { get; set; }
+        [Name("clientes_potenciales_huff")] public double? ClientesPotencialesHuff { get; set; }
+    }
+
+    // GET /api/geomarketing/oportunidad/export?giro=tiendas_3b — downloadable CSV of every
+    // precomputed AGEB for this giro, ranked best Puntaje first — the same public, already-visible
+    // map data a visitor can already click through one AGEB at a time, just as a spreadsheet for
+    // offline review/prospecting. Public (same reasoning as available-giros/GetOportunidad: this
+    // never exposes anything a visitor can't already see on the map). 404s (not an empty CSV) for
+    // a giro the admin hasn't recomputed yet — matches available-giros' own "not ready" semantics.
+    [HttpGet("oportunidad/export")]
+    public async Task<IActionResult> ExportOportunidad([FromQuery] string giro, CancellationToken cancellationToken)
+    {
+        var scores = await _db.OportunidadScores.AsNoTracking()
+            .Where(s => s.GiroKey == giro && s.DemandaPercentil != null)
+            .ToListAsync(cancellationToken);
+        if (scores.Count == 0)
+            return NotFound(new { message = "No hay datos precalculados para este giro todavía." });
+
+        var cvegeos = scores.Select(s => s.Cvegeo).ToList();
+        var agebs = await _db.AgebPopulations.AsNoTracking()
+            .Where(a => cvegeos.Contains(a.Cvegeo))
+            .Select(a => new { a.Cvegeo, a.Boundary })
+            .ToListAsync(cancellationToken);
+        var centroidByCvegeo = agebs.ToDictionary(a => a.Cvegeo, a => a.Boundary.Centroid);
+
+        // Loaded once (a few hundred rows) and matched in memory — cheaper than one spatial query
+        // per AGEB in the export, same reasoning as every other bulk-prefilter-then-exact-check
+        // pattern in this codebase.
+        var municipalities = await _db.MunicipalBoundaries.AsNoTracking().ToListAsync(cancellationToken);
+        var settings = await _oportunidadSettingsProvider.GetAsync(cancellationToken);
+
+        var rows = scores
+            .Select(s =>
+            {
+                centroidByCvegeo.TryGetValue(s.Cvegeo, out var centroid);
+                var municipio = centroid is null ? null : municipalities.FirstOrDefault(m => m.Boundary.Contains(centroid))?.Name;
+                return new OportunidadExportRow
+                {
+                    Cvegeo = s.Cvegeo,
+                    Municipio = municipio ?? string.Empty,
+                    Lat = centroid?.Y ?? 0,
+                    Lng = centroid?.X ?? 0,
+                    Puntaje = OportunidadScoring.Blend(s.DemandaPercentil, s.VialidadScore, settings.VialidadWeight),
+                    Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, s.VialidadScore),
+                    DemandaPercentil = s.DemandaPercentil,
+                    VialidadScore = s.VialidadScore,
+                    PoblacionVecindad = s.PoblacionVecindad,
+                    OfertaVecindad = s.OfertaVecindad,
+                    ClientesPotencialesHuff = s.HuffCapturedDemand
+                };
+            })
+            .OrderByDescending(r => r.Puntaje)
+            .ToList();
+
+        using var stream = new MemoryStream();
+        await using (var writer = new StreamWriter(stream, leaveOpen: true))
+        await using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture, leaveOpen: true))
+        {
+            await csv.WriteRecordsAsync(rows, cancellationToken);
+        }
+
+        return File(stream.ToArray(), "text/csv", $"oportunidad-{giro}.csv");
+    }
+
     // GET /api/geomarketing/oportunidad?giro=convenience_store&swLat=&swLng=&neLat=&neLng= —
     // "mapa de oportunidad" v1 (ver el plan aprobado): habitantes por tienda del giro en un radio
     // de 1 km alrededor de cada AGEB del viewport, con percentil calculado DENTRO del viewport
@@ -733,9 +812,11 @@ public class GeomarketingController : ControllerBase
                         Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, s.VialidadScore),
                         PoblacionVecindad = s.PoblacionVecindad,
                         OfertaVecindad = s.OfertaVecindad,
+                        OfertaEnPoligono = s.OfertaEnPoligono,
+                        OfertaDataSource = s.OfertaDataSource,
                         HuffCapturedDemand = s.HuffCapturedDemand,
                         VialidadScore = s.VialidadScore,
-                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true)
+                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.OfertaEnPoligono, s.OfertaDataSource, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true)
                     };
                 }).ToList();
             }
@@ -751,6 +832,8 @@ public class GeomarketingController : ControllerBase
                     Confianza = scores[i].Confianza,
                     PoblacionVecindad = scores[i].PoblacionVecindad,
                     OfertaVecindad = scores[i].OfertaVecindad,
+                    OfertaEnPoligono = scores[i].OfertaEnPoligono,
+                    OfertaDataSource = scores[i].OfertaDataSource,
                     HuffCapturedDemand = scores[i].HuffCapturedDemand,
                     VialidadScore = scores[i].VialidadScore,
                     Explanation = scores[i].Explanation
