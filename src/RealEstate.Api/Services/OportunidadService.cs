@@ -122,6 +122,7 @@ public class OportunidadService : IOportunidadService
         {
             Cvegeo = r.Cvegeo,
             Puntaje = puntaje,
+            DemandaPercentil = demandPercentile,
             Confianza = confianza,
             PoblacionVecindad = r.PoblacionVecindad,
             OfertaVecindad = r.OfertaVecindad,

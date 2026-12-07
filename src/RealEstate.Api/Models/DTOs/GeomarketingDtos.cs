@@ -72,6 +72,11 @@ public class OportunidadDto
     // own comment). Null when this AGEB had no neighbor population to rank with at all.
     public double? Puntaje { get; set; }
 
+    // The 75%-weighted component of Puntaje on its own (pre-blend) — exposed so a caller can show
+    // "demanda" and "vialidad" as separate bars/numbers instead of only the combined Puntaje.
+    // Same nullability as Puntaje (both come from the same within-viewport ranking).
+    public double? DemandaPercentil { get; set; }
+
     // 0-100: how much to trust Puntaje for this AGEB — lower when few neighbor AGEBs contributed
     // population, or when the DENUE lookup for this AGEB's own oferta failed.
     public double? Confianza { get; set; }

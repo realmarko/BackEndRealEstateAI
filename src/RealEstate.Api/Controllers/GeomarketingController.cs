@@ -639,6 +639,7 @@ public class GeomarketingController : ControllerBase
                 Cvegeo = a.Cvegeo,
                 Boundary = ToGeoJsonElement(a.Boundary),
                 Puntaje = scores[i].Puntaje,
+                DemandaPercentil = scores[i].DemandaPercentil,
                 Confianza = scores[i].Confianza,
                 PoblacionVecindad = scores[i].PoblacionVecindad,
                 OfertaVecindad = scores[i].OfertaVecindad,
