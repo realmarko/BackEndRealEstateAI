@@ -122,5 +122,24 @@ public class BusinessTypeCriteria
     // as real outcomes come in, not a number validated with any chain yet.
     public int? MinAnchorsNearby { get; set; }
 
+    // Huff (1964) gravity-model distance decay exponent for THIS giro specifically — null means
+    // "use OportunidadSettings.HuffDistanceDecayExponent" (the shared, giro-agnostic default).
+    // Set via the standard retail-geography convenience/shopping/specialty classification (see the
+    // AddHuffDistanceDecayExponentOverride migration for the full per-giro reasoning):
+    //   - Convenience goods (farmacia, Oxxo, tiendas 3B/Neto/Bara, cafetería, pizzería...): frequent,
+    //     low-effort purchase, people go to the nearest one — HIGH exponent (demand drops off fast).
+    //   - Shopping goods (supermercado, restaurante, boutique, gasolinera...): people compare/tolerate
+    //     a detour for price, selection or brand — MEDIUM-LOW exponent.
+    //   - Specialty/destination (escuela privada, spa, consultorio, gimnasio, plaza comercial...):
+    //     chosen for a specific reason, distance barely matters — LOW exponent.
+    // Left null (global default) for every giro that either doesn't fit this consumer-choice-among-
+    // competitors shape at all (bodega/nave industrial, fraccionamiento, edificio de departamentos,
+    // oficina, vivienda, CEDIS — not retail demand-capture) or where the dominant driver is
+    // something other than distance (sucursal bancaria: existing account relationship, per this
+    // entity's own Notes; local_comercial: too generic a catch-all to classify). Provisional/
+    // unmeasured like every other numeric threshold in this catalog — no local sales/footfall data
+    // to calibrate against yet (see OportunidadSettings' own doc comment).
+    public double? HuffDistanceDecayExponentOverride { get; set; }
+
     public string Notes { get; set; } = string.Empty;
 }

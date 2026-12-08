@@ -65,6 +65,7 @@ public class BusinessTypeCriteriaController : ControllerBase
         criterion.RequiresRegularShape = dto.RequiresRegularShape;
         criterion.AnchorCategoryKeys = dto.AnchorCategoryKeys;
         criterion.MinAnchorsNearby = dto.MinAnchorsNearby;
+        criterion.HuffDistanceDecayExponentOverride = dto.HuffDistanceDecayExponentOverride;
         criterion.Notes = dto.Notes;
 
         await _db.SaveChangesAsync();
@@ -95,6 +96,7 @@ public class BusinessTypeCriteriaController : ControllerBase
         RequiresRegularShape = c.RequiresRegularShape,
         AnchorCategoryKeys = c.AnchorCategoryKeys,
         MinAnchorsNearby = c.MinAnchorsNearby,
+        HuffDistanceDecayExponentOverride = c.HuffDistanceDecayExponentOverride,
         Notes = c.Notes
     };
 }

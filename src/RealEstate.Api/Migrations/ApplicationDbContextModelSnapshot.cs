@@ -396,6 +396,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("google_places_type");
 
+                    b.Property<double?>("HuffDistanceDecayExponentOverride")
+                        .HasColumnType("double precision")
+                        .HasColumnName("huff_distance_decay_exponent_override");
+
                     b.Property<string>("Key")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -479,6 +483,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "gasolinera",
                             DisplayName = "Gasolinera",
                             GooglePlacesType = "gas_station",
+                            HuffDistanceDecayExponentOverride = 1.5,
                             Key = "gas_station",
                             MinFrontageMeters = 20.0,
                             MinLotSizeSqm = 400.0,
@@ -497,6 +502,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "farmacia",
                             DisplayName = "Farmacia",
                             GooglePlacesType = "pharmacy",
+                            HuffDistanceDecayExponentOverride = 2.2999999999999998,
                             Key = "pharmacy",
                             MaxLotSizeSqm = 2000.0,
                             MinFrontageMeters = 10.0,
@@ -517,6 +523,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "tienda de conveniencia",
                             DisplayName = "Tienda de conveniencia",
                             GooglePlacesType = "convenience_store",
+                            HuffDistanceDecayExponentOverride = 2.5,
                             Key = "convenience_store",
                             MaxLotSizeSqm = 2000.0,
                             MinFrontageMeters = 8.0,
@@ -536,6 +543,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "gimnasio",
                             DisplayName = "Gimnasio",
                             GooglePlacesType = "gym",
+                            HuffDistanceDecayExponentOverride = 1.2,
                             Key = "gym",
                             MinFrontageMeters = 15.0,
                             MinLotSizeSqm = 500.0,
@@ -553,6 +561,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "restaurante",
                             DisplayName = "Restaurante",
                             GooglePlacesType = "restaurant",
+                            HuffDistanceDecayExponentOverride = 1.6000000000000001,
                             Key = "restaurant",
                             MaxLotSizeSqm = 2000.0,
                             MinFrontageMeters = 12.0,
@@ -571,6 +580,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "supermercado",
                             DisplayName = "Supermercado",
                             GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 1.3,
                             Key = "supermarket",
                             MinFrontageMeters = 40.0,
                             MinLotSizeSqm = 3000.0,
@@ -605,6 +615,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "colegio",
                             DisplayName = "Escuela privada",
                             GooglePlacesType = "school",
+                            HuffDistanceDecayExponentOverride = 0.90000000000000002,
                             Key = "private_school",
                             MinFrontageMeters = 20.0,
                             MinLotSizeSqm = 1000.0,
@@ -650,6 +661,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "centro comercial",
                             DisplayName = "Plaza Comercial",
                             GooglePlacesType = "shopping_mall",
+                            HuffDistanceDecayExponentOverride = 1.0,
                             Key = "shopping_plaza",
                             MinFrontageMeters = 40.0,
                             MinLotSizeSqm = 5000.0,
@@ -749,6 +761,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "cafetería",
                             DisplayName = "Cafetería",
                             GooglePlacesType = "cafe",
+                            HuffDistanceDecayExponentOverride = 2.2000000000000002,
                             Key = "cafeteria",
                             MaxLotSizeSqm = 400.0,
                             MinFrontageMeters = 6.0,
@@ -767,6 +780,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "consultorio médico",
                             DisplayName = "Consultorio",
                             GooglePlacesType = "doctor",
+                            HuffDistanceDecayExponentOverride = 0.90000000000000002,
                             Key = "consultorio",
                             MaxLotSizeSqm = 400.0,
                             MinFrontageMeters = 5.0,
@@ -787,6 +801,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "salón de belleza",
                             DisplayName = "Estética",
                             GooglePlacesType = "beauty_salon",
+                            HuffDistanceDecayExponentOverride = 1.3999999999999999,
                             Key = "estetica",
                             MaxLotSizeSqm = 350.0,
                             MinFrontageMeters = 6.0,
@@ -806,6 +821,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "spa",
                             DisplayName = "Spa",
                             GooglePlacesType = "spa",
+                            HuffDistanceDecayExponentOverride = 1.0,
                             Key = "spa",
                             MaxLotSizeSqm = 1000.0,
                             MinFrontageMeters = 7.0,
@@ -826,6 +842,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "tienda de conveniencia",
                             DisplayName = "Tienda de Conveniencia Pequeña",
                             GooglePlacesType = "convenience_store",
+                            HuffDistanceDecayExponentOverride = 2.5,
                             Key = "small_convenience_store",
                             MaxLotSizeSqm = 300.0,
                             MinFrontageMeters = 5.0,
@@ -845,6 +862,7 @@ namespace RealEstate.Api.Migrations
                             DenueSearchTerm = "boutique",
                             DisplayName = "Boutique",
                             GooglePlacesType = "clothing_store",
+                            HuffDistanceDecayExponentOverride = 1.3999999999999999,
                             Key = "boutique",
                             MaxLotSizeSqm = 400.0,
                             MinFrontageMeters = 5.0,

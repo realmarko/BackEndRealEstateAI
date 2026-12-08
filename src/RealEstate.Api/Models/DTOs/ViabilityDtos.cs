@@ -22,6 +22,7 @@ public class BusinessTypeCriteriaDto
     public bool? RequiresRegularShape { get; set; }
     public string? AnchorCategoryKeys { get; set; }
     public int? MinAnchorsNearby { get; set; }
+    public double? HuffDistanceDecayExponentOverride { get; set; }
     public string Notes { get; set; } = string.Empty;
 }
 
@@ -49,6 +50,7 @@ public class BusinessTypeCriteriaUpdateDto
     public bool? RequiresRegularShape { get; set; }
     public string? AnchorCategoryKeys { get; set; }
     public int? MinAnchorsNearby { get; set; }
+    public double? HuffDistanceDecayExponentOverride { get; set; }
     public string Notes { get; set; } = string.Empty;
 }
 

@@ -92,9 +92,13 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
         // Huff needs a population to distribute (neighbors) but, like Puntaje's own ?? 0 fallback
         // below, treats a failed DENUE lookup as "no known competition" rather than invalidating
         // the whole estimate — same simplification the pre-Huff habPorTienda ratio already made.
+        // giro's own exponent (set for a handful of giros whose distance sensitivity clearly
+        // diverges from the shared default — see BusinessTypeCriteria.HuffDistanceDecayExponentOverride)
+        // wins over the shared, giro-agnostic settings value.
+        double distanceDecayExponent = giro.HuffDistanceDecayExponentOverride ?? settings.HuffDistanceDecayExponent;
         double? huffCapturedDemand = neighbors is null
             ? null
-            : ComputeHuffCapturedDemand(neighbors, competitors ?? new List<DenueEstablishment>(), settings.HuffDistanceDecayExponent, settings.HuffMinDistanceMeters);
+            : ComputeHuffCapturedDemand(neighbors, competitors ?? new List<DenueEstablishment>(), distanceDecayExponent, settings.HuffMinDistanceMeters);
 
         return new DemandSignal(poblacionVecindad, neighborCount, ofertaVecindad, ofertaEnPoligono, ofertaDataSource, huffCapturedDemand);
     }
