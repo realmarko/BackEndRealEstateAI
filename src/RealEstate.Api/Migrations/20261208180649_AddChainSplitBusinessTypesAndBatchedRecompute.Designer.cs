@@ -13,8 +13,8 @@ using RealEstate.Api.Data;
 namespace RealEstate.Api.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261208163737_AddPharmacyAndPizzaChainBusinessTypeCriteria")]
-    partial class AddPharmacyAndPizzaChainBusinessTypeCriteria
+    [Migration("20261208180649_AddChainSplitBusinessTypesAndBatchedRecompute")]
+    partial class AddChainSplitBusinessTypesAndBatchedRecompute
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -961,7 +961,7 @@ namespace RealEstate.Api.Migrations
                             MinFrontageMeters = 10.0,
                             MinLotSizeSqm = 250.0,
                             MinPopulationInRadius = 8000,
-                            Notes = "Mismos criterios de sitio que 'Farmacia' genérica (id 2) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places. Riesgo conocido (revisión 2026-12-08): \"San Pablo\" es también una colonia real en Puebla — una farmacia independiente nombrada así por la colonia, sin relación con la cadena, se contaría como canibalización por error. No hay forma confiable de distinguirlos sin verificar manualmente contra DENUE.",
+                            Notes = "Mismos criterios que 'Farmacia' (id 2) — fila separada para canibalización por cadena. Verificar con el primer recompute. Riesgo: \"San Pablo\" es también colonia real en Puebla — una farmacia independiente nombrada así se contaría como canibalización por error.",
                             OwnBrandNames = "FARMACIA SAN PABLO",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
@@ -1009,6 +1009,139 @@ namespace RealEstate.Api.Migrations
                             OwnBrandNames = "DOMINO'S PIZZA",
                             PopulationRadiusKm = 1.5,
                             PrefersHighTraffic = true,
+                            PrefersPrimaryRoadAccess = true
+                        },
+                        new
+                        {
+                            Id = 35,
+                            AcceptableLandUseCategories = "Urbano,Comercial",
+                            BenefitsFromNearbyResidentialGrowth = true,
+                            CompetitorExclusionRadiusMeters = 1500,
+                            DenueSearchTerm = "walmart",
+                            DisplayName = "Walmart",
+                            GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 1.3,
+                            Key = "supermarket_walmart",
+                            MinFrontageMeters = 40.0,
+                            MinLotSizeSqm = 3000.0,
+                            MinPopulationInRadius = 25000,
+                            Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
+                            OwnBrandNames = "WALMART",
+                            PopulationRadiusKm = 3.0,
+                            PrefersPrimaryRoadAccess = true
+                        },
+                        new
+                        {
+                            Id = 36,
+                            AcceptableLandUseCategories = "Urbano,Comercial",
+                            BenefitsFromNearbyResidentialGrowth = true,
+                            CompetitorExclusionRadiusMeters = 1500,
+                            DenueSearchTerm = "bodega aurrera",
+                            DisplayName = "Bodega Aurrera",
+                            GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 1.3,
+                            Key = "supermarket_bodega_aurrera",
+                            MinFrontageMeters = 40.0,
+                            MinLotSizeSqm = 3000.0,
+                            MinPopulationInRadius = 25000,
+                            Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
+                            OwnBrandNames = "BODEGA AURRERA",
+                            PopulationRadiusKm = 3.0,
+                            PrefersPrimaryRoadAccess = true
+                        },
+                        new
+                        {
+                            Id = 37,
+                            AcceptableLandUseCategories = "Urbano,Comercial",
+                            BenefitsFromNearbyResidentialGrowth = true,
+                            CompetitorExclusionRadiusMeters = 1500,
+                            DenueSearchTerm = "soriana",
+                            DisplayName = "Soriana",
+                            GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 1.3,
+                            Key = "supermarket_soriana",
+                            MinFrontageMeters = 40.0,
+                            MinLotSizeSqm = 3000.0,
+                            MinPopulationInRadius = 25000,
+                            Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
+                            OwnBrandNames = "SORIANA",
+                            PopulationRadiusKm = 3.0,
+                            PrefersPrimaryRoadAccess = true
+                        },
+                        new
+                        {
+                            Id = 38,
+                            AcceptableLandUseCategories = "Urbano,Comercial",
+                            BenefitsFromNearbyResidentialGrowth = true,
+                            CompetitorExclusionRadiusMeters = 1500,
+                            DenueSearchTerm = "chedraui",
+                            DisplayName = "Chedraui",
+                            GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 1.3,
+                            Key = "supermarket_chedraui",
+                            MinFrontageMeters = 40.0,
+                            MinLotSizeSqm = 3000.0,
+                            MinPopulationInRadius = 25000,
+                            Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
+                            OwnBrandNames = "CHEDRAUI",
+                            PopulationRadiusKm = 3.0,
+                            PrefersPrimaryRoadAccess = true
+                        },
+                        new
+                        {
+                            Id = 39,
+                            AcceptableLandUseCategories = "Urbano,Comercial",
+                            BenefitsFromNearbyResidentialGrowth = true,
+                            CompetitorExclusionRadiusMeters = 1500,
+                            DenueSearchTerm = "la comer",
+                            DisplayName = "La Comer",
+                            GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 1.3,
+                            Key = "supermarket_lacomer",
+                            MinFrontageMeters = 40.0,
+                            MinLotSizeSqm = 3000.0,
+                            MinPopulationInRadius = 25000,
+                            Notes = "Mismos criterios que 'Supermercado' (id 6) — fila separada para canibalización por cadena. Riesgo: el término de búsqueda \"la comer\" podría traer oferta no relacionada cuyo nombre solo contenga \"comer\" (ej. una lonchería), si DENUE/Places no buscan frase exacta. Verificar con el primer recompute.",
+                            OwnBrandNames = "LA COMER",
+                            PopulationRadiusKm = 3.0,
+                            PrefersPrimaryRoadAccess = true
+                        },
+                        new
+                        {
+                            Id = 40,
+                            AcceptableLandUseCategories = "Urbano,Comercial",
+                            BenefitsFromNearbyResidentialGrowth = true,
+                            CompetitorExclusionRadiusMeters = 1500,
+                            DenueSearchTerm = "fresko",
+                            DisplayName = "Fresko",
+                            GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 1.3,
+                            Key = "supermarket_fresko",
+                            MinFrontageMeters = 40.0,
+                            MinLotSizeSqm = 3000.0,
+                            MinPopulationInRadius = 25000,
+                            Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica (banner de La Comer). Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
+                            OwnBrandNames = "FRESKO",
+                            PopulationRadiusKm = 3.0,
+                            PrefersPrimaryRoadAccess = true
+                        },
+                        new
+                        {
+                            Id = 41,
+                            AcceptableLandUseCategories = "Urbano,Comercial",
+                            BenefitsFromNearbyResidentialGrowth = true,
+                            CompetitorExclusionRadiusMeters = 1500,
+                            DenueSearchTerm = "city market",
+                            DisplayName = "City Market",
+                            GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 1.3,
+                            Key = "supermarket_citymarket",
+                            MinFrontageMeters = 40.0,
+                            MinLotSizeSqm = 3000.0,
+                            MinPopulationInRadius = 25000,
+                            Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica (banner de La Comer). Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
+                            OwnBrandNames = "CITY MARKET",
+                            PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true
                         });
                 });
@@ -2571,6 +2704,35 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("municipal_boundaries", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.OportunidadRecomputeRun", b =>
+                {
+                    b.Property<string>("GiroKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("giro_key");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<int>("TotalAgebs")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_agebs");
+
+                    b.HasKey("GiroKey")
+                        .HasName("pk_oportunidad_recompute_runs");
+
+                    b.ToTable("oportunidad_recompute_runs", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.OportunidadScore", b =>
                 {
                     b.Property<string>("Cvegeo")
@@ -2615,6 +2777,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("poblacion_vecindad");
 
+                    b.Property<Guid?>("RecomputeRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recompute_run_id");
+
                     b.Property<int?>("SameBrandNearby")
                         .HasColumnType("integer")
                         .HasColumnName("same_brand_nearby");
@@ -2632,6 +2798,9 @@ namespace RealEstate.Api.Migrations
 
                     b.HasIndex("GiroKey")
                         .HasDatabaseName("ix_oportunidad_scores_giro_key");
+
+                    b.HasIndex("GiroKey", "RecomputeRunId")
+                        .HasDatabaseName("ix_oportunidad_scores_giro_key_recompute_run_id");
 
                     b.ToTable("oportunidad_scores", (string)null);
                 });

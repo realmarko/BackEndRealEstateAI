@@ -958,7 +958,7 @@ namespace RealEstate.Api.Migrations
                             MinFrontageMeters = 10.0,
                             MinLotSizeSqm = 250.0,
                             MinPopulationInRadius = 8000,
-                            Notes = "Mismos criterios de sitio que 'Farmacia' genérica (id 2) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places. Riesgo conocido (revisión 2026-12-08): \"San Pablo\" es también una colonia real en Puebla — una farmacia independiente nombrada así por la colonia, sin relación con la cadena, se contaría como canibalización por error. No hay forma confiable de distinguirlos sin verificar manualmente contra DENUE.",
+                            Notes = "Mismos criterios que 'Farmacia' (id 2) — fila separada para canibalización por cadena. Verificar con el primer recompute. Riesgo: \"San Pablo\" es también colonia real en Puebla — una farmacia independiente nombrada así se contaría como canibalización por error.",
                             OwnBrandNames = "FARMACIA SAN PABLO",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
@@ -1098,7 +1098,7 @@ namespace RealEstate.Api.Migrations
                             MinFrontageMeters = 40.0,
                             MinLotSizeSqm = 3000.0,
                             MinPopulationInRadius = 25000,
-                            Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Riesgo conocido (2026-12-08, refinado en revisión): el regex de marca (\"LA COMER\" como frase, no solo \"comer\") no debería dar falsos positivos de marca — el riesgo real está más arriba, en el término de búsqueda de DENUE/Google Places (\"la comer\"), que podría traer como oferta/competencia establecimientos no relacionados cuyo nombre solo contenga \"comer\" (ej. una lonchería o comedor), si la búsqueda de esas APIs no es de frase exacta. Verificar con el primer recompute.",
+                            Notes = "Mismos criterios que 'Supermercado' (id 6) — fila separada para canibalización por cadena. Riesgo: el término de búsqueda \"la comer\" podría traer oferta no relacionada cuyo nombre solo contenga \"comer\" (ej. una lonchería), si DENUE/Places no buscan frase exacta. Verificar con el primer recompute.",
                             OwnBrandNames = "LA COMER",
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true
