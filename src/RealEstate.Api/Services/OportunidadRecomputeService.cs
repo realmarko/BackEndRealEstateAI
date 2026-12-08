@@ -146,6 +146,7 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
                 NeighborCount = r.NeighborCount,
                 OfertaVecindad = r.OfertaVecindad,
                 OfertaEnPoligono = r.OfertaEnPoligono,
+                SameBrandNearby = r.SameBrandNearby,
                 OfertaDataSource = r.OfertaDataSource,
                 VialidadScore = vialidadScore,
                 VialidadExplanation = vialidadExplanation,

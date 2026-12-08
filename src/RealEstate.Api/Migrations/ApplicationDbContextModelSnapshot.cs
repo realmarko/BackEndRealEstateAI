@@ -444,6 +444,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("notes");
 
+                    b.Property<string>("OwnBrandNames")
+                        .HasColumnType("text")
+                        .HasColumnName("own_brand_names");
+
                     b.Property<double?>("PopulationRadiusKm")
                         .HasColumnType("double precision")
                         .HasColumnName("population_radius_km");
@@ -529,6 +533,7 @@ namespace RealEstate.Api.Migrations
                             MinFrontageMeters = 8.0,
                             MinLotSizeSqm = 180.0,
                             Notes = "Estimación. Prioriza tráfico vehicular/peatonal y visibilidad por encima de densidad poblacional.",
+                            OwnBrandNames = "OXXO",
                             PrefersCornerLot = true,
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true
@@ -2474,6 +2479,10 @@ namespace RealEstate.Api.Migrations
                     b.Property<int?>("PoblacionVecindad")
                         .HasColumnType("integer")
                         .HasColumnName("poblacion_vecindad");
+
+                    b.Property<int?>("SameBrandNearby")
+                        .HasColumnType("integer")
+                        .HasColumnName("same_brand_nearby");
 
                     b.Property<string>("VialidadExplanation")
                         .HasColumnType("text")

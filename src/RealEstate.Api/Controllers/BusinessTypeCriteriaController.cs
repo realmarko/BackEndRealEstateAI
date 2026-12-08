@@ -66,6 +66,7 @@ public class BusinessTypeCriteriaController : ControllerBase
         criterion.AnchorCategoryKeys = dto.AnchorCategoryKeys;
         criterion.MinAnchorsNearby = dto.MinAnchorsNearby;
         criterion.HuffDistanceDecayExponentOverride = dto.HuffDistanceDecayExponentOverride;
+        criterion.OwnBrandNames = dto.OwnBrandNames;
         criterion.Notes = dto.Notes;
 
         await _db.SaveChangesAsync();
@@ -97,6 +98,7 @@ public class BusinessTypeCriteriaController : ControllerBase
         AnchorCategoryKeys = c.AnchorCategoryKeys,
         MinAnchorsNearby = c.MinAnchorsNearby,
         HuffDistanceDecayExponentOverride = c.HuffDistanceDecayExponentOverride,
+        OwnBrandNames = c.OwnBrandNames,
         Notes = c.Notes
     };
 }

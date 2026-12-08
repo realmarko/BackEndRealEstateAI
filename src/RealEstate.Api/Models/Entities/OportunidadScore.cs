@@ -32,6 +32,12 @@ public class OportunidadScore
     // numbers without having to recompute the polygon filter on read.
     public int? OfertaEnPoligono { get; set; }
 
+    // Informational only — how many of OfertaVecindad's own competitors are this giro's own chain
+    // (see BusinessTypeCriteria.OwnBrandNames), not real competition. Never feeds Puntaje/Confianza/
+    // Huff, same reasoning as OfertaEnPoligono above. Null when the giro isn't tied to one specific
+    // brand (most of the catalog).
+    public int? SameBrandNearby { get; set; }
+
     // "google_places" when DENUE had nothing registered and the Places fallback is what actually
     // found OfertaVecindad (see OportunidadSignalCalculator.FetchCompetitorsAsync) — null when
     // DENUE itself answered (even with a real 0). Same reasoning as

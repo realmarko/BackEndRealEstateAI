@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using NetTopologySuite.Geometries;
 using RealEstate.Api.Data;
@@ -13,7 +14,7 @@ namespace RealEstate.Api.Services;
 // (see FetchCompetitorsAsync's own comment) — null when DENUE itself answered (even with a real
 // 0) or when both sources failed/found nothing, same "null means unflagged, not a black box"
 // reasoning as BusinessViabilityDto.CompetitorsDataSource.
-public record DemandSignal(int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad, int? OfertaEnPoligono, string? OfertaDataSource, double? HuffCapturedDemand);
+public record DemandSignal(int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad, int? OfertaEnPoligono, string? OfertaDataSource, double? HuffCapturedDemand, int? SameBrandNearby);
 
 public interface IOportunidadSignalCalculator
 {
@@ -89,6 +90,16 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
             ? FilterToNeighborhoodShape(realCompetitors, neighbors).Count
             : null;
 
+        // How many of OfertaVecindad's own competitors are actually THIS giro's own chain (see
+        // BusinessTypeCriteria.OwnBrandNames) rather than true competition — null when the giro
+        // isn't tied to one specific brand (most of the catalog) or the competitor fetch itself
+        // failed, same nullability as OfertaVecindad. Never subtracted from OfertaVecindad/Huff —
+        // purely informational, so "cannibalization" can be flagged without silently changing what
+        // every existing caller already reads as "nearby competition."
+        int? sameBrandNearby = string.IsNullOrWhiteSpace(giro.OwnBrandNames) || competitors is null
+            ? null
+            : CountSameBrand(competitors, giro.OwnBrandNames);
+
         // Huff needs a population to distribute (neighbors) but, like Puntaje's own ?? 0 fallback
         // below, treats a failed DENUE lookup as "no known competition" rather than invalidating
         // the whole estimate — same simplification the pre-Huff habPorTienda ratio already made.
@@ -100,7 +111,7 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
             ? null
             : ComputeHuffCapturedDemand(neighbors, competitors ?? new List<DenueEstablishment>(), distanceDecayExponent, settings.HuffMinDistanceMeters);
 
-        return new DemandSignal(poblacionVecindad, neighborCount, ofertaVecindad, ofertaEnPoligono, ofertaDataSource, huffCapturedDemand);
+        return new DemandSignal(poblacionVecindad, neighborCount, ofertaVecindad, ofertaEnPoligono, ofertaDataSource, huffCapturedDemand, sameBrandNearby);
     }
 
     private async Task<List<NearbyAgeb>?> FetchNeighborsAsync(string cvegeo, double lat, double lng, CancellationToken cancellationToken)
@@ -183,6 +194,23 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
         return establishments
             .Where(e => neighborhoodShape.Covers(GeoFactory.Instance.CreatePoint(new Coordinate(e.Lng, e.Lat))))
             .ToList();
+    }
+
+    // Case-insensitive WHOLE-WORD match, not a bare substring — DENUE/Places names carry legal
+    // suffixes and branch qualifiers ("OXXO GAS", "TIENDAS 3B SA DE CV"), so a single brand
+    // fragment per OwnBrandNames token (comma-separated, same parsing convention as
+    // AnchorCategoryKeys — see ViabilityAnalysisService's own anchor-matching code) is what
+    // actually needs to match. Word boundaries matter here specifically: a bare substring match on
+    // "BARA" (giro id 27's own brand fragment) would also match "ROPA BARATA"/"TODO BARATO" — very
+    // common unrelated Mexican retail signage — inflating the cannibalization count with false
+    // positives (found in review 2026-12-08).
+    private static int CountSameBrand(List<DenueEstablishment> competitors, string ownBrandNames)
+    {
+        var brandPatterns = ownBrandNames
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(brand => new Regex($@"\b{Regex.Escape(brand)}\b", RegexOptions.IgnoreCase))
+            .ToList();
+        return competitors.Count(c => brandPatterns.Any(pattern => pattern.IsMatch(c.Name)));
     }
 
     // Huff (1964) gravity model, simplified to equal "attractiveness" for every store (this app has

@@ -796,8 +796,9 @@ public class GeomarketingController : ControllerBase
                     PoblacionVecindad = s.PoblacionVecindad,
                     OfertaVecindad = s.OfertaVecindad,
                     OfertaEnPoligono = s.OfertaEnPoligono,
+                    SameBrandNearby = s.SameBrandNearby,
                     HuffCapturedDemand = s.HuffCapturedDemand,
-                    Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.OfertaEnPoligono, s.OfertaDataSource, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true)
+                    Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.OfertaEnPoligono, s.OfertaDataSource, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true, s.SameBrandNearby)
                 };
             })
             .Where(r => string.IsNullOrWhiteSpace(municipio) || string.Equals(r.Municipio, municipio, StringComparison.OrdinalIgnoreCase))
@@ -898,10 +899,11 @@ public class GeomarketingController : ControllerBase
                         PoblacionVecindad = s.PoblacionVecindad,
                         OfertaVecindad = s.OfertaVecindad,
                         OfertaEnPoligono = s.OfertaEnPoligono,
+                        SameBrandNearby = s.SameBrandNearby,
                         OfertaDataSource = s.OfertaDataSource,
                         HuffCapturedDemand = s.HuffCapturedDemand,
                         VialidadScore = s.VialidadScore,
-                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.OfertaEnPoligono, s.OfertaDataSource, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true)
+                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.OfertaEnPoligono, s.OfertaDataSource, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true, s.SameBrandNearby)
                     };
                 }).ToList();
             }
@@ -918,6 +920,7 @@ public class GeomarketingController : ControllerBase
                     PoblacionVecindad = scores[i].PoblacionVecindad,
                     OfertaVecindad = scores[i].OfertaVecindad,
                     OfertaEnPoligono = scores[i].OfertaEnPoligono,
+                    SameBrandNearby = scores[i].SameBrandNearby,
                     OfertaDataSource = scores[i].OfertaDataSource,
                     HuffCapturedDemand = scores[i].HuffCapturedDemand,
                     VialidadScore = scores[i].VialidadScore,

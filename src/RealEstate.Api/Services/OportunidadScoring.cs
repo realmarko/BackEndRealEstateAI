@@ -36,7 +36,7 @@ public static class OportunidadScoring
             ? null
             : Math.Round(Math.Clamp(neighborCount / 3.0, 0, 1) * (ofertaVecindad is null ? 0.5 : 1.0) * (vialidadScore is null ? 0.8 : 1.0) * 100, 0);
 
-    public static string Explanation(int? poblacionVecindad, int? ofertaVecindad, int? ofertaEnPoligono, string? ofertaDataSource, double? huffCapturedDemand, string? vialidadExplanation, bool regionWide)
+    public static string Explanation(int? poblacionVecindad, int? ofertaVecindad, int? ofertaEnPoligono, string? ofertaDataSource, double? huffCapturedDemand, string? vialidadExplanation, bool regionWide, int? sameBrandNearby = null)
     {
         var baseExplanation = (poblacionVecindad, ofertaVecindad) switch
         {
@@ -56,7 +56,13 @@ public static class OportunidadScoring
         // OportunidadSignalCalculator.ComputeHuffCapturedDemand) — distinto de solo contar
         // competidores, que no distingue uno a 50 m de otro a 950 m.
         var withHuff = huffCapturedDemand is { } huff ? $"{baseExplanation} Clientes potenciales estimados para una tienda nueva aquí (modelo de Huff): {huff:N0}." : baseExplanation;
-        var withVialidad = vialidadExplanation is { } v ? $"{withHuff} {v}" : withHuff;
+        // Only worth saying when there's at least one — "0 son de tu propia marca" adds nothing a
+        // reader doesn't already assume. Only ever set for the handful of giros tied to one
+        // specific chain (BusinessTypeCriteria.OwnBrandNames); null for every generic-category giro.
+        var withCannibalizacion = sameBrandNearby is { } propios && propios > 0
+            ? $"{withHuff} De esas tiendas, {propios:N0} son de tu propia marca (canibalización, no competencia real)."
+            : withHuff;
+        var withVialidad = vialidadExplanation is { } v ? $"{withCannibalizacion} {v}" : withCannibalizacion;
         return regionWide ? $"{withVialidad} Percentil calculado contra toda la zona de cobertura." : withVialidad;
     }
 }

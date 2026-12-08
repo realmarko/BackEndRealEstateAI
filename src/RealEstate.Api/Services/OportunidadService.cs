@@ -31,7 +31,7 @@ public class OportunidadService : IOportunidadService
     // Puntaje (falls back to the demand percentile alone), not scored as 0 (espacial-design-rules
     // #1's "no filler value" reasoning applies here too: a real "no vialidad" 0 and "couldn't
     // check" null must stay distinguishable).
-    private record RawSignal(string Cvegeo, int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad, int? OfertaEnPoligono, string? OfertaDataSource, double? HuffCapturedDemand, double? VialidadScore, string? VialidadExplanation);
+    private record RawSignal(string Cvegeo, int? PoblacionVecindad, int NeighborCount, int? OfertaVecindad, int? OfertaEnPoligono, string? OfertaDataSource, double? HuffCapturedDemand, int? SameBrandNearby, double? VialidadScore, string? VialidadExplanation);
 
     public async Task<List<OportunidadDto>> AnalyzeAsync(List<AgebPopulation> agebsInView, BusinessTypeCriteria giro, CancellationToken cancellationToken = default)
     {
@@ -78,8 +78,9 @@ public class OportunidadService : IOportunidadService
             OfertaVecindad = r.OfertaVecindad,
             OfertaEnPoligono = r.OfertaEnPoligono,
             HuffCapturedDemand = r.HuffCapturedDemand,
+            SameBrandNearby = r.SameBrandNearby,
             VialidadScore = r.VialidadScore,
-            Explanation = OportunidadScoring.Explanation(r.PoblacionVecindad, r.OfertaVecindad, r.OfertaEnPoligono, r.OfertaDataSource, r.HuffCapturedDemand, r.VialidadExplanation, regionWide: false)
+            Explanation = OportunidadScoring.Explanation(r.PoblacionVecindad, r.OfertaVecindad, r.OfertaEnPoligono, r.OfertaDataSource, r.HuffCapturedDemand, r.VialidadExplanation, regionWide: false, r.SameBrandNearby)
         };
     }
 
@@ -98,6 +99,6 @@ public class OportunidadService : IOportunidadService
         var demand = demandTask.Result;
         var (vialidadScore, vialidadExplanation) = vialidadTask.Result;
 
-        return new RawSignal(ageb.Cvegeo, demand.PoblacionVecindad, demand.NeighborCount, demand.OfertaVecindad, demand.OfertaEnPoligono, demand.OfertaDataSource, demand.HuffCapturedDemand, vialidadScore, vialidadExplanation);
+        return new RawSignal(ageb.Cvegeo, demand.PoblacionVecindad, demand.NeighborCount, demand.OfertaVecindad, demand.OfertaEnPoligono, demand.OfertaDataSource, demand.HuffCapturedDemand, demand.SameBrandNearby, vialidadScore, vialidadExplanation);
     }
 }

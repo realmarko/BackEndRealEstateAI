@@ -106,6 +106,12 @@ public class OportunidadDto
     // a black box. Null under the same conditions DemandaPercentil is.
     public double? HuffCapturedDemand { get; set; }
 
+    // How many of OfertaVecindad's own competitors are actually this giro's own chain (see
+    // BusinessTypeCriteria.OwnBrandNames) — cannibalization, not real competition. Null when the
+    // giro isn't tied to one specific brand (most of the catalog) or the lookup failed. Never feeds
+    // Puntaje/Confianza/Huff — informational only, same reasoning as OfertaEnPoligono.
+    public int? SameBrandNearby { get; set; }
+
     // 0/50/100 — real vialidad principal and/or transporte público within the same neighborhood
     // radius (OSM/Overpass, same source and scoring as AppreciationPotentialService's own
     // conectividad signal). Null means the check failed/timed out, not "no vialidad" — excluded
@@ -132,6 +138,7 @@ public class OportunidadProspeccionRowDto
     public int? PoblacionVecindad { get; set; }
     public int? OfertaVecindad { get; set; }
     public int? OfertaEnPoligono { get; set; }
+    public int? SameBrandNearby { get; set; }
     public double? HuffCapturedDemand { get; set; }
     public string Explanation { get; set; } = string.Empty;
 }

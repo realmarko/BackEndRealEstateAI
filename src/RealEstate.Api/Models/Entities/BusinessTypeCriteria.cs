@@ -141,5 +141,18 @@ public class BusinessTypeCriteria
     // to calibrate against yet (see OportunidadSettings' own doc comment).
     public double? HuffDistanceDecayExponentOverride { get; set; }
 
+    // Comma-separated DENUE/Places establishment-name fragments (matched case-insensitively,
+    // substring — e.g. "OXXO" matches "OXXO GAS") that identify THIS giro's own chain among the
+    // nearby competitors OportunidadSignalCalculator already fetches for Huff/OfertaVecindad — so
+    // a new-site recommendation can flag "N of these are your own stores" (cannibalization) instead
+    // of implying every nearby competitor is lost market share to someone else. Null means this
+    // giro isn't tied to one specific chain (most of the catalog is a generic category — "farmacia"
+    // covers Guadalajara/del Ahorro/Similares/San Pablo, "gasolinera" covers Pemex/Shell/BP/G500 —
+    // there's no single brand to flag without guessing which client this analysis is for); only set
+    // for the handful of giros that ARE already one specific chain by definition (Oxxo, Tiendas 3B,
+    // Neto, Bara, Waldo's — see each row's own DisplayName). Doesn't feed Puntaje/Confianza/Huff —
+    // informational only, same reasoning as OfertaEnPoligono.
+    public string? OwnBrandNames { get; set; }
+
     public string Notes { get; set; } = string.Empty;
 }

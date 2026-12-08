@@ -23,6 +23,7 @@ public class BusinessTypeCriteriaDto
     public string? AnchorCategoryKeys { get; set; }
     public int? MinAnchorsNearby { get; set; }
     public double? HuffDistanceDecayExponentOverride { get; set; }
+    public string? OwnBrandNames { get; set; }
     public string Notes { get; set; } = string.Empty;
 }
 
@@ -51,6 +52,7 @@ public class BusinessTypeCriteriaUpdateDto
     public string? AnchorCategoryKeys { get; set; }
     public int? MinAnchorsNearby { get; set; }
     public double? HuffDistanceDecayExponentOverride { get; set; }
+    public string? OwnBrandNames { get; set; }
     public string Notes { get; set; } = string.Empty;
 }
 
