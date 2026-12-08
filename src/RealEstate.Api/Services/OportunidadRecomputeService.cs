@@ -93,6 +93,11 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
         using var gate = new SemaphoreSlim(MaxConcurrency);
         var results = new (string Cvegeo, double? Score, string? Explanation)[points.Count];
 
+        // This phase has no other visibility anywhere (not persisted, no OportunidadRecomputeRun
+        // row until it finishes) — found the hard way 2026-12-08: a pharmacy recompute looked
+        // identical to "never started" for hours across several retriggers, when it was really
+        // just still working through this phase with nothing to show for it in the meantime.
+        var completed = 0;
         var tasks = points.Select(async (point, i) =>
         {
             await gate.WaitAsync(cancellationToken);
@@ -104,6 +109,9 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
             finally
             {
                 gate.Release();
+                var done = Interlocked.Increment(ref completed);
+                if (done % 100 == 0 || done == points.Count)
+                    _logger.LogInformation("Oportunidad recompute: vialidad phase {Done}/{Total} AGEBs", done, points.Count);
             }
         });
         await Task.WhenAll(tasks);
