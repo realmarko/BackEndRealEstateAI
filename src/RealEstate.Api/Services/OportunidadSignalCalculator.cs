@@ -203,15 +203,20 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     // actually needs to match. Word boundaries matter here specifically: a bare substring match on
     // "BARA" (giro id 27's own brand fragment) would also match "ROPA BARATA"/"TODO BARATO" — very
     // common unrelated Mexican retail signage — inflating the cannibalization count with false
-    // positives (found in review 2026-12-08).
+    // positives (found in review 2026-12-08). Apostrophes are stripped from both sides before
+    // matching ("DOMINO'S PIZZA" vs. DENUE/Places possibly normalizing to "DOMINOS PIZZA" with no
+    // apostrophe at all) — found in the same review — so a brand fragment with a possessive 's
+    // doesn't silently miss the one spelling DENUE/Places actually used.
     private static int CountSameBrand(List<DenueEstablishment> competitors, string ownBrandNames)
     {
         var brandPatterns = ownBrandNames
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(brand => new Regex($@"\b{Regex.Escape(brand)}\b", RegexOptions.IgnoreCase))
+            .Select(brand => new Regex($@"\b{Regex.Escape(StripApostrophes(brand))}\b", RegexOptions.IgnoreCase))
             .ToList();
-        return competitors.Count(c => brandPatterns.Any(pattern => pattern.IsMatch(c.Name)));
+        return competitors.Count(c => brandPatterns.Any(pattern => pattern.IsMatch(StripApostrophes(c.Name))));
     }
+
+    private static string StripApostrophes(string value) => value.Replace("'", "").Replace("’", "");
 
     // Huff (1964) gravity model, simplified to equal "attractiveness" for every store (this app has
     // no reliable store-size/sales data per DENUE establishment to weight by, so every store —
