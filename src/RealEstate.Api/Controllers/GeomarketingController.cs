@@ -600,13 +600,18 @@ public class GeomarketingController : ControllerBase
     // GET /api/geomarketing/oportunidad/available-giros — public (same anonymous access as the
     // rest of this controller): which BusinessTypeCriteria.Key values already have a region-wide
     // OportunidadRecomputeService run behind them. The map's giro picker uses this to hide a giro
-    // that would otherwise silently fall back to the live, viewport-scoped percentile — a real
-    // recompute always covers every AgebPopulation in one pass (see RecomputeAsync), so "has any
-    // row at all" already means "fully covered", not partially.
+    // that would otherwise silently fall back to the live, viewport-scoped percentile. Filters on
+    // DemandaPercentil (same condition GetOportunidad's precomputed branch and ExportOportunidad
+    // already require) because the recompute is now batched/resumable (2026-12-08) — a giro gets
+    // its first OportunidadScore rows as soon as its first 100-AGEB batch commits, well before the
+    // run finishes, and every row stays DemandaPercentil == null until FinishRunAsync's final
+    // ranking pass. Without this filter, a giro mid-run would show as "available" in the picker
+    // while every actual read of it still fell back to the live calculation underneath.
     [HttpGet("oportunidad/available-giros")]
     public async Task<ActionResult<List<string>>> GetAvailableOportunidadGiros(CancellationToken cancellationToken)
     {
         var keys = await _db.OportunidadScores
+            .Where(s => s.DemandaPercentil != null)
             .Select(s => s.GiroKey)
             .Distinct()
             .ToListAsync(cancellationToken);
