@@ -39,6 +39,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<CadenaPerfil> CadenaPerfiles => Set<CadenaPerfil>();
     public DbSet<CadenaCriterio> CadenaCriterios => Set<CadenaCriterio>();
     public DbSet<OportunidadScore> OportunidadScores => Set<OportunidadScore>();
+    public DbSet<OportunidadRecomputeRun> OportunidadRecomputeRuns => Set<OportunidadRecomputeRun>();
     public DbSet<OportunidadSettings> OportunidadSettings => Set<OportunidadSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -348,6 +349,17 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             // Looked up by GiroKey alone in GetOportunidad (filtered further by the AGEBs in
             // view) and by GiroKey alone in the recompute's own delete-then-insert.
             entity.HasIndex(s => s.GiroKey);
+            // (GiroKey, RecomputeRunId) — the batched/resumable recompute's own access pattern
+            // (StartOrResumeRunAsync's alreadyDone lookup, FinishRunAsync's ranking/cleanup), which
+            // the GiroKey-only index above doesn't serve well once a giro has many thousands of
+            // rows across its history.
+            entity.HasIndex(s => new { s.GiroKey, s.RecomputeRunId });
+        });
+
+        builder.Entity<OportunidadRecomputeRun>(entity =>
+        {
+            entity.HasKey(r => r.GiroKey);
+            entity.Property(r => r.GiroKey).HasMaxLength(100);
         });
 
         builder.Entity<OportunidadSettings>(entity =>

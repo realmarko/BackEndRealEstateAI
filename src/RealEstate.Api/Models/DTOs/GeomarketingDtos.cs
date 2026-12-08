@@ -170,6 +170,17 @@ public class OportunidadRecomputeStatusDto
     public string GiroKey { get; set; } = string.Empty;
     public int AgebCount { get; set; }
     public DateTime LastComputedAt { get; set; }
+
+    // From OportunidadRecomputeRun — null when this giro has never had a tracked run (only old
+    // data from before this column existed, or truly never recomputed). RunInProgress true means
+    // FinishedAt is still null: either genuinely running right now, or interrupted (a deploy/crash
+    // killed it) and waiting for the next recompute call to resume it automatically — this endpoint
+    // can't tell those two apart on its own, so check AgebsDone against AgebCount over a couple of
+    // polls a few minutes apart to tell "still making progress" from "stuck, re-trigger it".
+    public bool RunInProgress { get; set; }
+    public int? AgebsDone { get; set; }
+    public int? AgebsTotal { get; set; }
+    public DateTime? RunStartedAt { get; set; }
 }
 
 // Single-point counterpart to AppreciationPotentialDto — same Score/Explanations, no

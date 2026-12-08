@@ -13,6 +13,16 @@ public interface IOportunidadRecomputeService
     Task RecomputeAsync(string? giroKey, CancellationToken cancellationToken = default);
 }
 
+// Batched + resumable (added 2026-12-08, after repeated real incidents: an EB restart/deploy
+// landing mid-run killed a 45-60+ minute recompute outright, with zero progress kept, because the
+// old design computed every AGEB in memory and only wrote to the DB once at the very end — see
+// git history for RecomputeOneGiroAsync's previous shape). Now each giro's AGEBs are processed in
+// small batches, each batch's raw signals persisted immediately (OportunidadRecomputeRun tracks
+// how far a giro's current run has gotten) — a crash mid-run loses at most one batch's worth of
+// work, and the NEXT call for that same giro resumes from where it left off instead of starting
+// over. DemandaPercentil (which needs every AGEB's HuffCapturedDemand ranked together) is filled
+// in by a separate, fast final pass once every batch is done — no external API calls in that pass,
+// just reading back what's already persisted.
 public class OportunidadRecomputeService : IOportunidadRecomputeService
 {
     // Bounds how many AGEBs are in flight to DENUE/Overpass at once — a region-wide run means
@@ -20,6 +30,12 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
     // live map feature also depends on; this deliberately throttles rather than firing every
     // lookup at once.
     private const int MaxConcurrency = 5;
+
+    // How many AGEBs' worth of progress can be lost to an interruption — small enough that a
+    // deploy landing mid-batch costs at most a couple of minutes of re-work (at MaxConcurrency=5,
+    // ~100 AGEBs is a few dozen sequential waves), large enough that writing a batch isn't itself a
+    // meaningful fraction of the total DB traffic for a run of several thousand AGEBs.
+    private const int BatchSize = 100;
 
     private readonly IDbContextFactory<ApplicationDbContext> _dbContextFactory;
     private readonly IOportunidadSignalCalculator _signalCalculator;
@@ -58,7 +74,10 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
         _logger.LogInformation("Oportunidad recompute starting: {AgebCount} AGEBs x {GiroCount} giros", points.Count, giros.Count);
 
         // Vialidad doesn't depend on giro — computed once per AGEB here and reused for every
-        // giro's row below, instead of re-asking Overpass the same question once per giro.
+        // giro's row below, instead of re-asking Overpass the same question once per giro. Not
+        // itself persisted/resumable independently of a giro's own batches (see this class's own
+        // comment) — on a resumed run this gets recomputed fresh, same as before; lower-risk and
+        // lower-cost than the giro-specific DENUE/Huff work the batching below actually protects.
         var vialidadByCvegeo = await ComputeVialidadForAllAsync(points, cancellationToken);
 
         foreach (var giro in giros)
@@ -98,70 +117,182 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
         Dictionary<string, (double? Score, string? Explanation)> vialidadByCvegeo,
         CancellationToken cancellationToken)
     {
+        // Postgres session-level advisory lock, keyed by giro — found in review 2026-12-08: without
+        // this, two overlapping calls for the SAME giro (confirmed to actually happen — 3 concurrent
+        // recompute calls for one giro were found running in prod logs earlier this same day) could
+        // race on StartOrResumeRunAsync/FinishRunAsync and corrupt the run's own bookkeeping (one
+        // execution's FinishRunAsync marking the OTHER's still-in-progress run "finished" and
+        // deleting its not-yet-caught-up rows). A second overlapping call for the same giro now just
+        // logs and returns immediately instead of racing — strictly better than the old behavior
+        // too, which let duplicate triggers burn real DENUE/Overpass calls in full parallel for no
+        // benefit. Held for this giro's ENTIRE recompute (batches + final ranking pass), released in
+        // the finally below — needs its own dedicated connection kept open the whole time, since
+        // pg_advisory_lock is tied to the physical session, not a transaction.
+        await using var lockDb = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await lockDb.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            var acquired = (await lockDb.Database.SqlQueryRaw<bool>("SELECT pg_try_advisory_lock(hashtext({0}))", giro.Key).ToListAsync(cancellationToken)).Single();
+            if (!acquired)
+            {
+                _logger.LogWarning("Oportunidad recompute: giro {Giro} already has a recompute running elsewhere — skipping this call", giro.Key);
+                return;
+            }
+
+            await RecomputeOneGiroLockedAsync(points, giro, vialidadByCvegeo, cancellationToken);
+        }
+        finally
+        {
+            await lockDb.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock(hashtext({0}))", giro.Key);
+            await lockDb.Database.CloseConnectionAsync();
+        }
+    }
+
+    private async Task RecomputeOneGiroLockedAsync(
+        List<AgebPoint> points,
+        BusinessTypeCriteria giro,
+        Dictionary<string, (double? Score, string? Explanation)> vialidadByCvegeo,
+        CancellationToken cancellationToken)
+    {
+        var (runId, remaining) = await StartOrResumeRunAsync(points, giro.Key, cancellationToken);
+
         using var gate = new SemaphoreSlim(MaxConcurrency);
-        var raw = new DemandSignal[points.Count];
+        var doneCount = points.Count - remaining.Count;
 
-        var tasks = points.Select(async (point, i) =>
+        foreach (var batch in remaining.Chunk(BatchSize))
         {
-            await gate.WaitAsync(cancellationToken);
-            try
-            {
-                raw[i] = await _signalCalculator.ComputeDemandSignalAsync(point.Cvegeo, point.Lat, point.Lng, giro, cancellationToken);
-            }
-            finally
-            {
-                gate.Release();
-            }
-        });
-        await Task.WhenAll(tasks);
+            cancellationToken.ThrowIfCancellationRequested();
 
-        // Percentil region-wide: ranked against every AGEB computed in THIS run for this giro —
-        // the whole point of this service existing instead of OportunidadService's own live,
-        // viewport-scoped ranking. Ranked by HuffCapturedDemand (modelo de Huff), not a raw
-        // habitantes-por-tienda ratio — see OportunidadSignalCalculator's own comment.
-        var ranked = points
-            .Select((point, i) => new { point.Cvegeo, raw[i].HuffCapturedDemand })
-            .Where(r => r.HuffCapturedDemand is not null)
-            .OrderBy(r => r.HuffCapturedDemand)
-            .ToList();
-        var rankedCount = ranked.Count;
-        var percentileByCvegeo = new Dictionary<string, double>();
-        for (var i = 0; i < rankedCount; i++)
-        {
-            percentileByCvegeo[ranked[i].Cvegeo] = rankedCount > 1 ? Math.Round(i / (double)(rankedCount - 1) * 100, 1) : 50.0;
+            var rows = new OportunidadScore[batch.Length];
+            var tasks = batch.Select(async (point, i) =>
+            {
+                await gate.WaitAsync(cancellationToken);
+                try
+                {
+                    var r = await _signalCalculator.ComputeDemandSignalAsync(point.Cvegeo, point.Lat, point.Lng, giro, cancellationToken);
+                    var (vialidadScore, vialidadExplanation) = vialidadByCvegeo.TryGetValue(point.Cvegeo, out var v) ? v : (null, null);
+                    rows[i] = new OportunidadScore
+                    {
+                        Cvegeo = point.Cvegeo,
+                        GiroKey = giro.Key,
+                        RecomputeRunId = runId,
+                        HuffCapturedDemand = r.HuffCapturedDemand,
+                        // Percentil needs every AGEB's HuffCapturedDemand ranked together — filled
+                        // in by the final pass below, once every batch (including ones from a
+                        // previous, interrupted call) is done.
+                        DemandaPercentil = null,
+                        PoblacionVecindad = r.PoblacionVecindad,
+                        NeighborCount = r.NeighborCount,
+                        OfertaVecindad = r.OfertaVecindad,
+                        OfertaEnPoligono = r.OfertaEnPoligono,
+                        SameBrandNearby = r.SameBrandNearby,
+                        OfertaDataSource = r.OfertaDataSource,
+                        VialidadScore = vialidadScore,
+                        VialidadExplanation = vialidadExplanation,
+                        ComputedAt = DateTime.UtcNow
+                    };
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+            await Task.WhenAll(tasks);
+
+            // Upsert this batch: a Cvegeo being (re)written here can only be one this run hasn't
+            // already persisted (StartOrResumeRunAsync excluded whatever's already done), but an
+            // OLDER, now-superseded run may have left a row for the same (Cvegeo, GiroKey) — delete
+            // before insert rather than ExecuteUpdateAsync, since a fresh run's very first batch
+            // needs to replace rows a completed previous run left behind, not merge onto them.
+            // Delete+insert wrapped in one transaction — found in review 2026-12-08: as two separate
+            // round trips, a crash between them left a batch's Cvegeos with no row at all until the
+            // next resume reprocessed them (self-healing, but needless rework); one transaction means
+            // either both happen or neither does.
+            await using var batchDb = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            await using var batchTransaction = await batchDb.Database.BeginTransactionAsync(cancellationToken);
+            var cvegeosInBatch = rows.Select(r => r.Cvegeo).ToList();
+            await batchDb.OportunidadScores.Where(s => s.GiroKey == giro.Key && cvegeosInBatch.Contains(s.Cvegeo)).ExecuteDeleteAsync(cancellationToken);
+            await batchDb.OportunidadScores.AddRangeAsync(rows, cancellationToken);
+            await batchDb.SaveChangesAsync(cancellationToken);
+            await batchTransaction.CommitAsync(cancellationToken);
+
+            doneCount += batch.Length;
+            _logger.LogInformation("Oportunidad recompute: giro {Giro} batch persisted, {Done}/{Total} AGEBs", giro.Key, doneCount, points.Count);
         }
 
-        var computedAt = DateTime.UtcNow;
-        var rows = points.Select((point, i) =>
-        {
-            var r = raw[i];
-            var (vialidadScore, vialidadExplanation) = vialidadByCvegeo.TryGetValue(point.Cvegeo, out var v) ? v : (null, null);
-            return new OportunidadScore
-            {
-                Cvegeo = point.Cvegeo,
-                GiroKey = giro.Key,
-                HuffCapturedDemand = r.HuffCapturedDemand,
-                DemandaPercentil = percentileByCvegeo.TryGetValue(point.Cvegeo, out var p) ? p : (double?)null,
-                PoblacionVecindad = r.PoblacionVecindad,
-                NeighborCount = r.NeighborCount,
-                OfertaVecindad = r.OfertaVecindad,
-                OfertaEnPoligono = r.OfertaEnPoligono,
-                SameBrandNearby = r.SameBrandNearby,
-                OfertaDataSource = r.OfertaDataSource,
-                VialidadScore = vialidadScore,
-                VialidadExplanation = vialidadExplanation,
-                ComputedAt = computedAt
-            };
-        }).ToList();
+        await FinishRunAsync(giro.Key, runId, points.Count, cancellationToken);
+    }
 
-        // Delete-then-insert for this giro's rows — simpler than per-AGEB upsert diffing, and a
-        // region-wide run already recomputes every AGEB for this giro in one pass, so there's
-        // never a stale row left over from a smaller previous run.
+    // Looks up (or starts) this giro's tracked run. Resumes it — same RunId, only the AGEBs not
+    // already written under it — when a previous call for this exact giro was interrupted before
+    // finishing (FinishedAt still null) and the AGEB count hasn't moved since (a mismatch means the
+    // dataset changed underneath it — e.g. a new AGEB import — so resuming against a stale set
+    // would be wrong; starting fresh is the safe call there). Otherwise starts a brand new run.
+    private async Task<(Guid RunId, List<AgebPoint> Remaining)> StartOrResumeRunAsync(List<AgebPoint> points, string giroKey, CancellationToken cancellationToken)
+    {
         await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-        await db.OportunidadScores.Where(s => s.GiroKey == giro.Key).ExecuteDeleteAsync(cancellationToken);
-        await db.OportunidadScores.AddRangeAsync(rows, cancellationToken);
+        var run = await db.OportunidadRecomputeRuns.FirstOrDefaultAsync(r => r.GiroKey == giroKey, cancellationToken);
+
+        if (run is not null && run.FinishedAt is null && run.TotalAgebs == points.Count)
+        {
+            var alreadyDone = (await db.OportunidadScores.AsNoTracking()
+                .Where(s => s.GiroKey == giroKey && s.RecomputeRunId == run.RunId)
+                .Select(s => s.Cvegeo)
+                .ToListAsync(cancellationToken))
+                .ToHashSet();
+            _logger.LogInformation("Oportunidad recompute: resuming giro {Giro}, {Done}/{Total} AGEBs already done", giroKey, alreadyDone.Count, points.Count);
+            return (run.RunId, points.Where(p => !alreadyDone.Contains(p.Cvegeo)).ToList());
+        }
+
+        var runId = Guid.NewGuid();
+        if (run is null)
+        {
+            db.OportunidadRecomputeRuns.Add(new OportunidadRecomputeRun { GiroKey = giroKey, RunId = runId, TotalAgebs = points.Count, StartedAt = DateTime.UtcNow });
+        }
+        else
+        {
+            run.RunId = runId;
+            run.TotalAgebs = points.Count;
+            run.StartedAt = DateTime.UtcNow;
+            run.FinishedAt = null;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        return (runId, points);
+    }
+
+    // Fast, no external calls: ranks by HuffCapturedDemand (same as before) over whatever this run
+    // persisted, fills in DemandaPercentil, drops any row for this giro NOT from this run (a stale
+    // leftover from an older, now-fully-superseded run — RecomputeRunId null included, for rows
+    // written before this column existed), and marks the run finished.
+    private async Task FinishRunAsync(string giroKey, Guid runId, int totalAgebs, CancellationToken cancellationToken)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var scores = await db.OportunidadScores.Where(s => s.GiroKey == giroKey && s.RecomputeRunId == runId).ToListAsync(cancellationToken);
+        var ranked = scores.Where(s => s.HuffCapturedDemand is not null).OrderBy(s => s.HuffCapturedDemand).ToList();
+        for (var i = 0; i < ranked.Count; i++)
+        {
+            ranked[i].DemandaPercentil = ranked.Count > 1 ? Math.Round(i / (double)(ranked.Count - 1) * 100, 1) : 50.0;
+        }
+
+        await db.OportunidadScores
+            .Where(s => s.GiroKey == giroKey && (s.RecomputeRunId == null || s.RecomputeRunId != runId))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // Defense in depth alongside the advisory lock in RecomputeOneGiroAsync (which should
+        // already make this impossible): only mark THIS run finished, never someone else's —
+        // found in review 2026-12-08 as the one place a race could otherwise mark a different,
+        // still-in-progress run "finished" out from under it.
+        var run = await db.OportunidadRecomputeRuns.FirstOrDefaultAsync(r => r.GiroKey == giroKey && r.RunId == runId, cancellationToken);
+        if (run is null)
+        {
+            _logger.LogWarning("Oportunidad recompute: giro {Giro}'s run row no longer matches RunId {RunId} at finish time — not marking it finished", giroKey, runId);
+            return;
+        }
+        run.FinishedAt = DateTime.UtcNow;
+
         await db.SaveChangesAsync(cancellationToken);
 
-        _logger.LogInformation("Oportunidad recompute: giro {Giro} done, {Count} AGEBs, {RankedCount} ranked", giro.Key, points.Count, rankedCount);
+        _logger.LogInformation("Oportunidad recompute: giro {Giro} done, {Count} AGEBs, {RankedCount} ranked", giroKey, totalAgebs, ranked.Count);
     }
 }

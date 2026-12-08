@@ -2701,6 +2701,35 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("municipal_boundaries", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.OportunidadRecomputeRun", b =>
+                {
+                    b.Property<string>("GiroKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("giro_key");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<int>("TotalAgebs")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_agebs");
+
+                    b.HasKey("GiroKey")
+                        .HasName("pk_oportunidad_recompute_runs");
+
+                    b.ToTable("oportunidad_recompute_runs", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.OportunidadScore", b =>
                 {
                     b.Property<string>("Cvegeo")
@@ -2745,6 +2774,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("poblacion_vecindad");
 
+                    b.Property<Guid?>("RecomputeRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recompute_run_id");
+
                     b.Property<int?>("SameBrandNearby")
                         .HasColumnType("integer")
                         .HasColumnName("same_brand_nearby");
@@ -2762,6 +2795,9 @@ namespace RealEstate.Api.Migrations
 
                     b.HasIndex("GiroKey")
                         .HasDatabaseName("ix_oportunidad_scores_giro_key");
+
+                    b.HasIndex("GiroKey", "RecomputeRunId")
+                        .HasDatabaseName("ix_oportunidad_scores_giro_key_recompute_run_id");
 
                     b.ToTable("oportunidad_scores", (string)null);
                 });

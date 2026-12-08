@@ -977,15 +977,42 @@ public class GeomarketingController : ControllerBase
     [HttpGet("oportunidad/recompute-status")]
     public async Task<ActionResult<List<OportunidadRecomputeStatusDto>>> GetOportunidadRecomputeStatus(CancellationToken cancellationToken)
     {
-        var status = await _db.OportunidadScores
+        var scoreStatus = await _db.OportunidadScores
             .GroupBy(s => s.GiroKey)
-            .Select(g => new OportunidadRecomputeStatusDto
-            {
-                GiroKey = g.Key,
-                AgebCount = g.Count(),
-                LastComputedAt = g.Max(s => s.ComputedAt)
-            })
+            .Select(g => new { GiroKey = g.Key, AgebCount = g.Count(), LastComputedAt = g.Max(s => s.ComputedAt) })
             .ToListAsync(cancellationToken);
+
+        // OportunidadRecomputeRun (added alongside the batched/resumable recompute, 2026-12-08) —
+        // a giro here has an in-progress or interrupted run even if it has zero OportunidadScore
+        // rows yet (e.g. a fresh run whose first batch hasn't persisted), so this is merged with
+        // scoreStatus above by GiroKey rather than joined onto it.
+        var runs = await _db.OportunidadRecomputeRuns.ToDictionaryAsync(r => r.GiroKey, cancellationToken);
+
+        // Rows belonging to each giro's CURRENT run specifically — scoreStatus's own AgebCount can
+        // include stale rows an earlier, now-superseded run left behind while a resume is still
+        // catching up to them, which would overstate progress if used directly.
+        var doneInCurrentRunByGiro = await _db.OportunidadScores
+            .Where(s => s.RecomputeRunId != null)
+            .GroupBy(s => new { s.GiroKey, s.RecomputeRunId })
+            .Select(g => new { g.Key.GiroKey, g.Key.RecomputeRunId, Count = g.Count() })
+            .ToDictionaryAsync(g => (g.GiroKey, g.RecomputeRunId!.Value), g => g.Count, cancellationToken);
+
+        var giroKeys = scoreStatus.Select(s => s.GiroKey).Union(runs.Keys);
+        var status = giroKeys.Select(key =>
+        {
+            var score = scoreStatus.FirstOrDefault(s => s.GiroKey == key);
+            var hasRun = runs.TryGetValue(key, out var run);
+            return new OportunidadRecomputeStatusDto
+            {
+                GiroKey = key,
+                AgebCount = score?.AgebCount ?? 0,
+                LastComputedAt = score?.LastComputedAt ?? default,
+                RunInProgress = hasRun && run!.FinishedAt is null,
+                AgebsDone = hasRun ? doneInCurrentRunByGiro.GetValueOrDefault((key, run!.RunId)) : null,
+                AgebsTotal = hasRun ? run!.TotalAgebs : null,
+                RunStartedAt = hasRun ? run!.StartedAt : null
+            };
+        }).ToList();
 
         return Ok(status);
     }

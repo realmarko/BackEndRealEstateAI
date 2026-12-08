@@ -52,4 +52,11 @@ public class OportunidadScore
     public string? VialidadExplanation { get; set; }
 
     public DateTime ComputedAt { get; set; }
+
+    // Which recompute run (see OportunidadRecomputeRun) wrote this row — lets a resumed run tell
+    // "already done in THIS run" apart from a stale row an interrupted earlier run left behind, and
+    // lets the final ranking pass select exactly the rows this run touched. Null for any row
+    // written before this column existed; treated the same as "a different/older run" by the
+    // cleanup step, same reasoning as every other nullable signal in this feature.
+    public Guid? RecomputeRunId { get; set; }
 }
