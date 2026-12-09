@@ -89,14 +89,24 @@ public class GoogleMapsLinkResolverService : IGoogleMapsLinkResolverService
     private static readonly Regex QueryAddressPattern = new(@"[?&]q=([^&]+)", RegexOptions.Compiled);
     private static readonly Regex CoordinatePairPattern = new(@"^-?\d+\.\d+,\s*-?\d+\.\d+$", RegexOptions.Compiled);
 
+    // An address's resolved coordinates essentially never change — same reasoning as every other
+    // billed-API cache in this codebase (see PersistentCacheService's own comment), found here
+    // 2026-12-09 alongside the same audit that caught StaticMapService uncached entirely. Lower
+    // real-world exposure than that one (this only runs once per draft-parse, not per page view),
+    // but a listing re-pasted/re-parsed from the same ad text would otherwise re-bill Geocoding
+    // for an address that was already resolved.
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromDays(30);
+
     private readonly HttpClient _http;
     private readonly GoogleMapsOptions _options;
+    private readonly IPersistentCacheService _cache;
     private readonly ILogger<GoogleMapsLinkResolverService> _logger;
 
-    public GoogleMapsLinkResolverService(HttpClient http, IOptions<GoogleMapsOptions> options, ILogger<GoogleMapsLinkResolverService> logger)
+    public GoogleMapsLinkResolverService(HttpClient http, IOptions<GoogleMapsOptions> options, IPersistentCacheService cache, ILogger<GoogleMapsLinkResolverService> logger)
     {
         _http = http;
         _options = options.Value;
+        _cache = cache;
         _logger = logger;
     }
 
@@ -223,7 +233,13 @@ public class GoogleMapsLinkResolverService : IGoogleMapsLinkResolverService
         return null;
     }
 
-    private async Task<GeoCoordinates?> GeocodeAsync(string address, CancellationToken cancellationToken)
+    private Task<GeoCoordinates?> GeocodeAsync(string address, CancellationToken cancellationToken)
+    {
+        var cacheKey = $"geocode:{address.Trim().ToLowerInvariant()}";
+        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchGeocodeAsync(address, cancellationToken), cancellationToken);
+    }
+
+    private async Task<GeoCoordinates?> FetchGeocodeAsync(string address, CancellationToken cancellationToken)
     {
         var url = $"{GeocodeUrl}?address={Uri.EscapeDataString(address)}&key={_options.GeocodingApiKey}";
         using var response = await _http.GetAsync(url, cancellationToken);

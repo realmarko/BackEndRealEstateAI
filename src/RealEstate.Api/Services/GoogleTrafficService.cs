@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using RealEstate.Api.Models.DTOs;
 
@@ -26,16 +25,20 @@ public class GoogleTrafficService : IGoogleTrafficService
     // Traffic conditions shift through the day, but this is a lead-magnet snapshot, not a live
     // dashboard — a short TTL keeps repeated loads of the same listing from re-billing the
     // (paid, per-request) Routes API on every click, same reasoning as OverpassRoadNetworkService's
-    // cache, just a much shorter window given how quickly traffic actually changes.
+    // cache, just a much shorter window given how quickly traffic actually changes. Backed by
+    // IPersistentCacheService (not bare IMemoryCache) for the same reason as every other billed-API
+    // cache in this codebase — see PersistentCacheService's own comment — even though this cache's
+    // short TTL already bounds how much a restart/deploy can cost here, unlike Places' own 24h (now
+    // 30-day) window.
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(15);
     private const int CoordinatePrecision = 3;
 
     private readonly HttpClient _http;
     private readonly GoogleMapsOptions _options;
-    private readonly IMemoryCache _cache;
+    private readonly IPersistentCacheService _cache;
     private readonly ILogger<GoogleTrafficService> _logger;
 
-    public GoogleTrafficService(HttpClient http, IOptions<GoogleMapsOptions> options, IMemoryCache cache, ILogger<GoogleTrafficService> logger)
+    public GoogleTrafficService(HttpClient http, IOptions<GoogleMapsOptions> options, IPersistentCacheService cache, ILogger<GoogleTrafficService> logger)
     {
         _http = http;
         _options = options.Value;
@@ -46,11 +49,7 @@ public class GoogleTrafficService : IGoogleTrafficService
     public Task<TrafficCondition> GetTrafficConditionAsync(double originLat, double originLng, double destLat, double destLng, CancellationToken cancellationToken = default)
     {
         var cacheKey = $"google-traffic:{Round(originLat)}:{Round(originLng)}:{Round(destLat)}:{Round(destLng)}";
-        return _cache.GetOrCreateAsync(cacheKey, async entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheDuration;
-            return await FetchAsync(originLat, originLng, destLat, destLng, cancellationToken);
-        })!;
+        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchAsync(originLat, originLng, destLat, destLng, cancellationToken), cancellationToken);
     }
 
     private async Task<TrafficCondition> FetchAsync(double originLat, double originLng, double destLat, double destLng, CancellationToken cancellationToken)

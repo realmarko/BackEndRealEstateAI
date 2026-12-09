@@ -26,24 +26,39 @@ public class StaticMapService : IStaticMapService
     // across all extra markers combined here.
     private const int MaxExtraMarkers = 10;
 
+    // Found uncached 2026-12-09, alongside the same real-world Places API cost incident (see
+    // PersistentCacheService's own comment) — this is billed per request same as Places, and was
+    // called on EVERY viability-report PDF generation (the free anonymous download AND the gated
+    // lead-capture flow), paying Google again for the exact same image on the exact same listing
+    // every single time, with no caching whatsoever. A rendered map image for the same
+    // center/zoom/markers never changes, so there's no freshness tradeoff to weigh the way
+    // GoogleTrafficService's own 15-minute cache has to.
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromDays(30);
+
     private readonly HttpClient _http;
     private readonly GoogleMapsOptions _options;
+    private readonly IPersistentCacheService _cache;
     private readonly ILogger<StaticMapService> _logger;
 
-    public StaticMapService(HttpClient http, IOptions<GoogleMapsOptions> options, ILogger<StaticMapService> logger)
+    public StaticMapService(HttpClient http, IOptions<GoogleMapsOptions> options, IPersistentCacheService cache, ILogger<StaticMapService> logger)
     {
         _http = http;
         _options = options.Value;
+        _cache = cache;
         _logger = logger;
     }
 
     public async Task<byte[]?> GetStaticMapAsync(double lat, double lng, IReadOnlyList<StaticMapMarker>? extraMarkers = null, CancellationToken cancellationToken = default)
     {
         var url = BuildUrl(lat, lng, extraMarkers);
+        // Cache key omits the API key (the only part of the URL that must never land in a cache
+        // row visible to anything reading this table) — everything else is exactly what makes two
+        // requests produce the identical image.
+        var cacheKey = $"staticmap:{url[..url.IndexOf("&key=", StringComparison.Ordinal)]}";
 
         try
         {
-            return await _http.GetByteArrayAsync(url, cancellationToken);
+            return await _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => _http.GetByteArrayAsync(url, cancellationToken), cancellationToken);
         }
         catch (Exception ex)
         {
