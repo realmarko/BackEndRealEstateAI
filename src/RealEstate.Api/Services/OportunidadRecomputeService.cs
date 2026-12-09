@@ -37,6 +37,18 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
     // meaningful fraction of the total DB traffic for a run of several thousand AGEBs.
     private const int BatchSize = 100;
 
+    // Found the hard way 2026-12-08/09: ComputeDemandSignalAsync's own DENUE/Places calls are each
+    // bounded (5s), but its DB-side neighbor-population lookup (AgebNeighborhood.FindNearbyAsync)
+    // is not — and the batch loop's own Task.WhenAll has nothing bounding it either, since this
+    // whole pipeline is invoked with CancellationToken.None from the controller. A single AGEB
+    // hanging on that query (observed: a pharmacy-giro run stalled dead at a fixed AGEB count for
+    // 50+ minutes with no exception, no advisory lock held, nothing in pg_stat_activity — i.e. the
+    // task was stuck, not merely slow) silently wedges that entire 100-AGEB batch's Task.WhenAll
+    // forever, with no log line and no way to tell "stuck" apart from "still working" short of
+    // reading raw DB state. Same defensive pattern ComputeVialidadSignalAsync's own 8s CancelAfter
+    // already uses — now every giro-specific per-AGEB computation gets the same guarantee.
+    private static readonly TimeSpan PerAgebTimeout = TimeSpan.FromSeconds(30);
+
     private readonly IDbContextFactory<ApplicationDbContext> _dbContextFactory;
     private readonly IOportunidadSignalCalculator _signalCalculator;
     private readonly ILogger<OportunidadRecomputeService> _logger;
@@ -177,7 +189,20 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
                 await gate.WaitAsync(cancellationToken);
                 try
                 {
-                    var r = await _signalCalculator.ComputeDemandSignalAsync(point.Cvegeo, point.Lat, point.Lng, giro, cancellationToken);
+                    DemandSignal r;
+                    using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                    {
+                        timeoutCts.CancelAfter(PerAgebTimeout);
+                        try
+                        {
+                            r = await _signalCalculator.ComputeDemandSignalAsync(point.Cvegeo, point.Lat, point.Lng, giro, timeoutCts.Token);
+                        }
+                        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            _logger.LogWarning("Oportunidad recompute: demand signal for AGEB {Cvegeo}, giro {Giro} exceeded {Timeout} — skipping, treating as unavailable", point.Cvegeo, giro.Key, PerAgebTimeout);
+                            r = new DemandSignal(null, 0, null, null, null, null, null);
+                        }
+                    }
                     var (vialidadScore, vialidadExplanation) = vialidadByCvegeo.TryGetValue(point.Cvegeo, out var v) ? v : (null, null);
                     rows[i] = new OportunidadScore
                     {
