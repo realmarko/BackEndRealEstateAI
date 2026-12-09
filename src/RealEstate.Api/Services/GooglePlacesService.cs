@@ -1,10 +1,16 @@
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using RealEstate.Api.Extensions;
 
 namespace RealEstate.Api.Services;
+
+// Richer shape than DenueEstablishment (adds Address/Rating) — moved server-side 2026-12-09 from a
+// client-side google.maps.places.PlacesService call (ListingDetailComponent's own searchNearbySchools),
+// which ran uncached, in the visitor's own browser, on every single listing-detail page view. Rating is
+// Google's own place rating, same as DenueEstablishment's own callers never claim an academic-quality
+// score (e.g. GreatSchools) — this app has no access to that kind of data.
+public record NearbyPlace(string Name, string? Address, double? Rating, double Lat, double Lng);
 
 public interface IGooglePlacesService
 {
@@ -14,6 +20,12 @@ public interface IGooglePlacesService
     // caller. Returns the shared DenueEstablishment shape (Street/Colonia always null here, since
     // Places doesn't give those) so the caller never needs to know which source answered.
     Task<List<DenueEstablishment>> SearchNearbyAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default);
+
+    // Separate from SearchNearbyAsync above (different field mask/cache namespace — this one asks
+    // for and returns Address/Rating, which the competitor-fallback use never needs) rather than
+    // widening DenueEstablishment itself, which exists specifically to interoperate with DENUE's own
+    // shape and would be misleading with Rating always null for every DENUE-sourced result.
+    Task<List<NearbyPlace>> SearchNearbyWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default);
 }
 
 public class GooglePlacesService : IGooglePlacesService
@@ -21,15 +33,19 @@ public class GooglePlacesService : IGooglePlacesService
     private const string Url = "https://places.googleapis.com/v1/places:searchText";
 
     // Same reasoning as DenueService's own 24h cache — a chain's nearby locations don't change
-    // minute-to-minute, and this call is billed per request.
+    // minute-to-minute, and this call is billed per request. Backed by IPersistentCacheService (not
+    // bare IMemoryCache) specifically because this one is billed — see that service's own comment
+    // for why an in-memory-only cache in front of a paid API is a real cost problem, confirmed live
+    // 2026-12-09 (a sustained ~$200/day in Places API charges, well before anything today's session
+    // did, traced to this exact gap: routine deploys/restarts wiping the cache clean).
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(24);
     private const int CoordinatePrecision = 3;
 
     private readonly HttpClient _http;
     private readonly GoogleMapsOptions _options;
-    private readonly IMemoryCache _cache;
+    private readonly IPersistentCacheService _cache;
 
-    public GooglePlacesService(HttpClient http, IOptions<GoogleMapsOptions> options, IMemoryCache cache)
+    public GooglePlacesService(HttpClient http, IOptions<GoogleMapsOptions> options, IPersistentCacheService cache)
     {
         _http = http;
         _options = options.Value;
@@ -39,11 +55,15 @@ public class GooglePlacesService : IGooglePlacesService
     public Task<List<DenueEstablishment>> SearchNearbyAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
         var cacheKey = $"places:{query.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
-        return _cache.GetOrCreateAsync(cacheKey, async entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheDuration;
-            return await FetchAsync(query, lat, lng, radiusMeters, cancellationToken);
-        })!;
+        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchAsync(query, lat, lng, radiusMeters, cancellationToken), cancellationToken);
+    }
+
+    public Task<List<NearbyPlace>> SearchNearbyWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
+    {
+        // Own cache namespace ("places-details:") — same coordinates/query/radius as SearchNearbyAsync
+        // would collide on the same key despite the two returning different shapes/fields.
+        var cacheKey = $"places-details:{query.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
+        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchWithDetailsAsync(query, lat, lng, radiusMeters, cancellationToken), cancellationToken);
     }
 
     private async Task<List<DenueEstablishment>> FetchAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
@@ -106,6 +126,68 @@ public class GooglePlacesService : IGooglePlacesService
             if (GeoFactory.DistanceMeters(lat, lng, placeLat, placeLng) > radiusMeters) continue;
 
             results.Add(new DenueEstablishment(name, null, null, placeLat, placeLng));
+        }
+        return results;
+    }
+
+    private async Task<List<NearbyPlace>> FetchWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    {
+        var body = new
+        {
+            textQuery = query,
+            locationBias = new
+            {
+                circle = new
+                {
+                    center = new { latitude = lat, longitude = lng },
+                    radius = (double)radiusMeters
+                }
+            }
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("X-Goog-Api-Key", _options.PlacesApiKey);
+        request.Headers.Add("X-Goog-FieldMask", "places.displayName,places.location,places.rating,places.formattedAddress");
+
+        using var response = await _http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+        if (!document.RootElement.TryGetProperty("places", out var places))
+        {
+            return new List<NearbyPlace>();
+        }
+
+        var results = new List<NearbyPlace>(places.GetArrayLength());
+        foreach (var place in places.EnumerateArray())
+        {
+            if (!place.TryGetProperty("displayName", out var displayNameEl) || !displayNameEl.TryGetProperty("text", out var textEl))
+                continue;
+            var name = textEl.GetString();
+            if (string.IsNullOrWhiteSpace(name)) continue;
+
+            if (!place.TryGetProperty("location", out var locationEl)
+                || !locationEl.TryGetProperty("latitude", out var latEl)
+                || !locationEl.TryGetProperty("longitude", out var lngEl))
+                continue;
+
+            var placeLat = latEl.GetDouble();
+            var placeLng = lngEl.GetDouble();
+            // Same prefilter-then-exact-distance discipline as FetchAsync above — locationBias is a
+            // soft ranking preference, not a hard radius filter.
+            if (GeoFactory.DistanceMeters(lat, lng, placeLat, placeLng) > radiusMeters) continue;
+
+            var address = place.TryGetProperty("formattedAddress", out var addressEl) ? addressEl.GetString() : null;
+            double? rating = place.TryGetProperty("rating", out var ratingEl) && ratingEl.ValueKind == JsonValueKind.Number
+                ? ratingEl.GetDouble()
+                : null;
+
+            results.Add(new NearbyPlace(name, address, rating, placeLat, placeLng));
         }
         return results;
     }

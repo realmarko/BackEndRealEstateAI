@@ -43,6 +43,7 @@ public class GeomarketingController : ControllerBase
     private static readonly TimeSpan ReferenceDataCacheDuration = TimeSpan.FromHours(24);
 
     private readonly IDenueService _denueService;
+    private readonly IGooglePlacesService _placesService;
     private readonly IPopulationDensityService _populationDensityService;
     private readonly IAppreciationPotentialService _appreciationPotentialService;
     private readonly IOportunidadService _oportunidadService;
@@ -54,6 +55,7 @@ public class GeomarketingController : ControllerBase
 
     public GeomarketingController(
         IDenueService denueService,
+        IGooglePlacesService placesService,
         IPopulationDensityService populationDensityService,
         IAppreciationPotentialService appreciationPotentialService,
         IOportunidadService oportunidadService,
@@ -64,6 +66,7 @@ public class GeomarketingController : ControllerBase
         IServiceScopeFactory scopeFactory)
     {
         _denueService = denueService;
+        _placesService = placesService;
         _populationDensityService = populationDensityService;
         _appreciationPotentialService = appreciationPotentialService;
         _oportunidadService = oportunidadService;
@@ -78,6 +81,35 @@ public class GeomarketingController : ControllerBase
     {
         using var doc = JsonDocument.Parse(GeoJsonWriter.Write(geometry));
         return doc.RootElement.Clone();
+    }
+
+    // GET /api/geomarketing/nearby-schools?lat=19.04&lng=-98.20 — public, same reasoning as every
+    // other endpoint in this controller. Moved server-side 2026-12-09 from a client-side
+    // google.maps.places.PlacesService call that ran uncached, in the visitor's own browser, on
+    // every single listing-detail page view (ListingDetailComponent's own searchNearbySchools) —
+    // Places is billed per request, so that was paying for the same nearby-schools lookup over and
+    // over for the same popular listings. Query is hardcoded to "school", not caller-supplied
+    // (unlike business-density's AllowedSearchTerms safelist above) — a paid API proxy should never
+    // accept an arbitrary search term from the client at all.
+    [HttpGet("nearby-schools")]
+    public async Task<ActionResult<List<NearbySchoolDto>>> NearbySchools([FromQuery] double lat, [FromQuery] double lng, CancellationToken cancellationToken)
+    {
+        const int radiusMeters = 2000;
+        var places = await _placesService.SearchNearbyWithDetailsAsync("school", lat, lng, radiusMeters, cancellationToken);
+
+        var schools = places
+            .Select(p => new NearbySchoolDto
+            {
+                Name = p.Name,
+                Vicinity = p.Address,
+                Rating = p.Rating,
+                DistanceKm = GeoFactory.DistanceMeters(lat, lng, p.Lat, p.Lng) / 1000.0
+            })
+            .OrderBy(s => s.DistanceKm)
+            .Take(5)
+            .ToList();
+
+        return Ok(schools);
     }
 
     // GET /api/geomarketing/business-density?searchTerm=farmacia&lat=19.04&lng=-98.20&radiusMeters=1000

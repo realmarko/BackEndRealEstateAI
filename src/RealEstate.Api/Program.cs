@@ -85,6 +85,11 @@ builder.Services.Configure<FacebookOptions>(builder.Configuration.GetSection("Fa
 builder.Services.AddHttpClient<IFacebookTokenValidator, FacebookTokenValidator>(
     client => client.Timeout = TimeSpan.FromSeconds(5));
 
+// Backs DenueService/GooglePlacesService's own caches with Postgres, not just IMemoryCache — found
+// 2026-12-09 that an in-memory-only cache in front of a billed API (Google Places) gets wiped by
+// every app restart/deploy, so a cache meant to last 24h often lasted minutes in practice.
+builder.Services.AddScoped<IPersistentCacheService, PersistentCacheService>();
+
 // ---- INEGI DENUE (business-density lookups for the map's opportunity-analysis tools) ----
 builder.Services.Configure<DenueOptions>(builder.Configuration.GetSection("Inegi:Denue"));
 // 5s, not the default 100s or the 10s first tried: the map fires this on every click with no

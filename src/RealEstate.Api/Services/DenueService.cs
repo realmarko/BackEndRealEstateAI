@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace RealEstate.Api.Services;
@@ -40,9 +39,9 @@ public class DenueService : IDenueService
 
     private readonly HttpClient _http;
     private readonly DenueOptions _options;
-    private readonly IMemoryCache _cache;
+    private readonly IPersistentCacheService _cache;
 
-    public DenueService(HttpClient http, IOptions<DenueOptions> options, IMemoryCache cache)
+    public DenueService(HttpClient http, IOptions<DenueOptions> options, IPersistentCacheService cache)
     {
         _http = http;
         _options = options.Value;
@@ -52,15 +51,10 @@ public class DenueService : IDenueService
     public async Task<int> CountNearbyAsync(string searchTerm, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
         => (await ListNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).Count;
 
-    public async Task<List<DenueEstablishment>> ListNearbyAsync(string searchTerm, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
+    public Task<List<DenueEstablishment>> ListNearbyAsync(string searchTerm, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
         var cacheKey = $"denue:{searchTerm.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
-
-        return await _cache.GetOrCreateAsync(cacheKey, async entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheDuration;
-            return await FetchEstablishmentsAsync(searchTerm, lat, lng, radiusMeters, cancellationToken);
-        }) ?? new List<DenueEstablishment>();
+        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchEstablishmentsAsync(searchTerm, lat, lng, radiusMeters, cancellationToken), cancellationToken);
     }
 
     private async Task<List<DenueEstablishment>> FetchEstablishmentsAsync(string searchTerm, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)

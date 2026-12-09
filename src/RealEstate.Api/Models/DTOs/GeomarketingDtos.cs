@@ -7,6 +7,14 @@ public class BusinessDensityDto
     public int Count { get; set; }
 }
 
+public class NearbySchoolDto
+{
+    public string Name { get; set; } = string.Empty;
+    public string? Vicinity { get; set; }
+    public double? Rating { get; set; }
+    public double DistanceKm { get; set; }
+}
+
 public class MunicipalityListItemDto
 {
     public string Cvegeo { get; set; } = string.Empty;

@@ -1636,6 +1636,31 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("error_logs", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.ExternalApiCacheEntry", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("key");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("ValueJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("value_json");
+
+                    b.HasKey("Key")
+                        .HasName("pk_external_api_cache_entries");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_external_api_cache_entries_expires_at");
+
+                    b.ToTable("external_api_cache_entries", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.Favorite", b =>
                 {
                     b.Property<Guid>("Id")

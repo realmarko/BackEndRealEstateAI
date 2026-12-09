@@ -41,6 +41,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<OportunidadScore> OportunidadScores => Set<OportunidadScore>();
     public DbSet<OportunidadRecomputeRun> OportunidadRecomputeRuns => Set<OportunidadRecomputeRun>();
     public DbSet<OportunidadSettings> OportunidadSettings => Set<OportunidadSettings>();
+    public DbSet<ExternalApiCacheEntry> ExternalApiCacheEntries => Set<ExternalApiCacheEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -360,6 +361,19 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
         {
             entity.HasKey(r => r.GiroKey);
             entity.Property(r => r.GiroKey).HasMaxLength(100);
+        });
+
+        builder.Entity<ExternalApiCacheEntry>(entity =>
+        {
+            entity.HasKey(e => e.Key);
+            // search-term + rounded-coordinate + radius keys (see DenueService/GooglePlacesService's
+            // own cache-key building) comfortably fit well under this; generous headroom over a
+            // tight fit costs nothing here.
+            entity.Property(e => e.Key).HasMaxLength(300);
+            entity.Property(e => e.ValueJson).HasColumnType("text");
+            // Read on every lookup via ExpiresAt; nothing currently deletes expired rows, but an
+            // index here costs little and pays for itself the moment a cleanup job does exist.
+            entity.HasIndex(e => e.ExpiresAt);
         });
 
         builder.Entity<OportunidadSettings>(entity =>
