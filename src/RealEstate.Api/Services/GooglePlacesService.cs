@@ -32,13 +32,14 @@ public class GooglePlacesService : IGooglePlacesService
 {
     private const string Url = "https://places.googleapis.com/v1/places:searchText";
 
-    // Same reasoning as DenueService's own 24h cache — a chain's nearby locations don't change
+    // Same reasoning as DenueService's own cache — a chain's nearby locations don't change
     // minute-to-minute, and this call is billed per request. Backed by IPersistentCacheService (not
     // bare IMemoryCache) specifically because this one is billed — see that service's own comment
     // for why an in-memory-only cache in front of a paid API is a real cost problem, confirmed live
     // 2026-12-09 (a sustained ~$200/day in Places API charges, well before anything today's session
-    // did, traced to this exact gap: routine deploys/restarts wiping the cache clean).
-    private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(24);
+    // did, traced to this exact gap: routine deploys/restarts wiping the cache clean). 30 days, not
+    // 24h (bumped the same day, user's own call) — this data doesn't move on a daily cadence either.
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromDays(30);
     private const int CoordinatePrecision = 3;
 
     private readonly HttpClient _http;

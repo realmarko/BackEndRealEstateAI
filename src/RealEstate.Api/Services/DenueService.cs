@@ -30,7 +30,10 @@ public class DenueService : IDenueService
     // Business registrations don't open/close minute-to-minute, and two map clicks "near" the
     // same spot are a common pattern (zooming in, re-clicking a popular area) — caching avoids
     // burning this app's own rate-limited INEGI token on a lookup another visitor already paid for.
-    private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(24);
+    // 30 days, not 24h (bumped 2026-12-09, user's own call) — DENUE's own census lags real
+    // openings/closures by months anyway (see FetchCompetitorsAsync's comment on this same data
+    // elsewhere), so a day-scale TTL was far shorter than this data's real shelf life.
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromDays(30);
     // Rounds the point to ~111m precision (3 decimal degrees) so nearby clicks for the same
     // search share a cache entry instead of each needing an exact coordinate match — coarse
     // enough to get real hit-rate, fine enough that it doesn't meaningfully change which
