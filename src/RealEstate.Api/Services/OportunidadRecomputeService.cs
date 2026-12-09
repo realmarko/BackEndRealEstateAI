@@ -83,21 +83,92 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
             .ToListAsync(cancellationToken);
         var points = agebs.Select(a => new AgebPoint(a.Cvegeo, a.Boundary.Centroid.Y, a.Boundary.Centroid.X)).ToList();
 
-        _logger.LogInformation("Oportunidad recompute starting: {AgebCount} AGEBs x {GiroCount} giros", points.Count, giros.Count);
-
-        // Vialidad doesn't depend on giro — computed once per AGEB here and reused for every
-        // giro's row below, instead of re-asking Overpass the same question once per giro. Not
-        // itself persisted/resumable independently of a giro's own batches (see this class's own
-        // comment) — on a resumed run this gets recomputed fresh, same as before; lower-risk and
-        // lower-cost than the giro-specific DENUE/Huff work the batching below actually protects.
-        var vialidadByCvegeo = await ComputeVialidadForAllAsync(points, cancellationToken);
-
-        foreach (var giro in giros)
+        // Acquire every giro's advisory lock UP FRONT, before the expensive vialidad phase —
+        // found in review 2026-12-09: the lock used to be acquired only after vialidad finished,
+        // so two overlapping calls for the SAME giro (confirmed to actually happen in prod) each
+        // burned a full ~1h45m Overpass pass before either one noticed the collision. Locking
+        // first means a duplicate trigger for an already-running giro bails out immediately
+        // instead of paying that cost for nothing. Each GiroLock's own lock/connection is released
+        // as soon as THAT giro's batches finish (the inner loop below), not held for every other
+        // giro's processing too — Released guards against the outer finally double-releasing one
+        // that already was.
+        var giroLocks = new List<GiroLock>();
+        try
         {
-            await RecomputeOneGiroAsync(points, giro, vialidadByCvegeo, cancellationToken);
-        }
+            foreach (var giro in giros)
+            {
+                var lockDb = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+                try
+                {
+                    await lockDb.Database.OpenConnectionAsync(cancellationToken);
+                    var acquired = (await lockDb.Database.SqlQueryRaw<bool>("SELECT pg_try_advisory_lock(hashtext({0}))", giro.Key).ToListAsync(cancellationToken)).Single();
+                    if (!acquired)
+                    {
+                        _logger.LogWarning("Oportunidad recompute: giro {Giro} already has a recompute running elsewhere — skipping this call", giro.Key);
+                        await lockDb.Database.CloseConnectionAsync();
+                        await lockDb.DisposeAsync();
+                        continue;
+                    }
+                }
+                catch
+                {
+                    // Lock acquisition itself failed (connection hiccup, cancellation) before this
+                    // giro ever made it into giroLocks — the outer finally only cleans up entries in
+                    // that list, so this one would otherwise leak its connection.
+                    await lockDb.DisposeAsync();
+                    throw;
+                }
+                giroLocks.Add(new GiroLock(giro, lockDb));
+            }
 
-        _logger.LogInformation("Oportunidad recompute finished: {AgebCount} AGEBs x {GiroCount} giros", points.Count, giros.Count);
+            if (giroLocks.Count == 0)
+            {
+                _logger.LogInformation("Oportunidad recompute: every requested giro is already running elsewhere for key {GiroKey} — nothing to do", giroKey);
+                return;
+            }
+
+            _logger.LogInformation("Oportunidad recompute starting: {AgebCount} AGEBs x {GiroCount} giros", points.Count, giroLocks.Count);
+
+            // Vialidad doesn't depend on giro — computed once per AGEB here and reused for every
+            // giro's row below, instead of re-asking Overpass the same question once per giro. Not
+            // itself persisted/resumable independently of a giro's own batches (see this class's own
+            // comment) — on a resumed run this gets recomputed fresh, same as before; lower-risk and
+            // lower-cost than the giro-specific DENUE/Huff work the batching below actually protects.
+            var vialidadByCvegeo = await ComputeVialidadForAllAsync(points, cancellationToken);
+
+            foreach (var giroLock in giroLocks)
+            {
+                try
+                {
+                    await RecomputeOneGiroLockedAsync(points, giroLock.Giro, vialidadByCvegeo, cancellationToken);
+                }
+                finally
+                {
+                    await giroLock.LockDb.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock(hashtext({0}))", giroLock.Giro.Key);
+                    await giroLock.LockDb.Database.CloseConnectionAsync();
+                    await giroLock.LockDb.DisposeAsync();
+                    giroLock.Released = true;
+                }
+            }
+
+            _logger.LogInformation("Oportunidad recompute finished: {AgebCount} AGEBs x {GiroCount} giros", points.Count, giroLocks.Count);
+        }
+        finally
+        {
+            foreach (var giroLock in giroLocks.Where(g => !g.Released))
+            {
+                await giroLock.LockDb.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock(hashtext({0}))", giroLock.Giro.Key);
+                await giroLock.LockDb.Database.CloseConnectionAsync();
+                await giroLock.LockDb.DisposeAsync();
+            }
+        }
+    }
+
+    private sealed class GiroLock(BusinessTypeCriteria giro, ApplicationDbContext lockDb)
+    {
+        public BusinessTypeCriteria Giro => giro;
+        public ApplicationDbContext LockDb => lockDb;
+        public bool Released { get; set; }
     }
 
     private async Task<Dictionary<string, (double? Score, string? Explanation)>> ComputeVialidadForAllAsync(List<AgebPoint> points, CancellationToken cancellationToken)
@@ -131,43 +202,13 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
         return results.ToDictionary(r => r.Cvegeo, r => (r.Score, r.Explanation));
     }
 
-    private async Task RecomputeOneGiroAsync(
-        List<AgebPoint> points,
-        BusinessTypeCriteria giro,
-        Dictionary<string, (double? Score, string? Explanation)> vialidadByCvegeo,
-        CancellationToken cancellationToken)
-    {
-        // Postgres session-level advisory lock, keyed by giro — found in review 2026-12-08: without
-        // this, two overlapping calls for the SAME giro (confirmed to actually happen — 3 concurrent
-        // recompute calls for one giro were found running in prod logs earlier this same day) could
-        // race on StartOrResumeRunAsync/FinishRunAsync and corrupt the run's own bookkeeping (one
-        // execution's FinishRunAsync marking the OTHER's still-in-progress run "finished" and
-        // deleting its not-yet-caught-up rows). A second overlapping call for the same giro now just
-        // logs and returns immediately instead of racing — strictly better than the old behavior
-        // too, which let duplicate triggers burn real DENUE/Overpass calls in full parallel for no
-        // benefit. Held for this giro's ENTIRE recompute (batches + final ranking pass), released in
-        // the finally below — needs its own dedicated connection kept open the whole time, since
-        // pg_advisory_lock is tied to the physical session, not a transaction.
-        await using var lockDb = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-        await lockDb.Database.OpenConnectionAsync(cancellationToken);
-        try
-        {
-            var acquired = (await lockDb.Database.SqlQueryRaw<bool>("SELECT pg_try_advisory_lock(hashtext({0}))", giro.Key).ToListAsync(cancellationToken)).Single();
-            if (!acquired)
-            {
-                _logger.LogWarning("Oportunidad recompute: giro {Giro} already has a recompute running elsewhere — skipping this call", giro.Key);
-                return;
-            }
-
-            await RecomputeOneGiroLockedAsync(points, giro, vialidadByCvegeo, cancellationToken);
-        }
-        finally
-        {
-            await lockDb.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock(hashtext({0}))", giro.Key);
-            await lockDb.Database.CloseConnectionAsync();
-        }
-    }
-
+    // Postgres session-level advisory lock, keyed by giro, now acquired up front in RecomputeAsync
+    // (before vialidad) rather than here — found in review 2026-12-08: without it, two overlapping
+    // calls for the SAME giro (confirmed to actually happen — 3 concurrent recompute calls for one
+    // giro were found running in prod logs earlier this same day) could race on
+    // StartOrResumeRunAsync/FinishRunAsync and corrupt the run's own bookkeeping (one execution's
+    // FinishRunAsync marking the OTHER's still-in-progress run "finished" and deleting its
+    // not-yet-caught-up rows).
     private async Task RecomputeOneGiroLockedAsync(
         List<AgebPoint> points,
         BusinessTypeCriteria giro,
