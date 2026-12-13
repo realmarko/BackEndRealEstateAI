@@ -112,9 +112,11 @@ public class ListingsController : ControllerBase
     }
 
     // Property types the "Reporte de Viabilidad Comercial" applies to — mirrors the frontend's
-    // own LAND_OR_COMMERCIAL_PROPERTY_TYPES (listing.model.ts) exactly, so eligibility can't
-    // drift between the page deciding whether to show the section and this endpoint deciding
-    // whether to serve it.
+    // own isCommercialViabilityEligiblePropertyType (listing.model.ts) exactly, so eligibility
+    // can't drift between the page deciding whether to show the section and this endpoint
+    // deciding whether to serve it. House/Condo were added 2026-12-13 (explicit user request): a
+    // house on a corner lot / busy avenue can have real commercial potential too, with no
+    // characteristic gate — same as land, the analysis itself scores low when it doesn't.
     private static readonly HashSet<PropertyType> ViabilityEligiblePropertyTypes = new()
     {
         PropertyType.Land,
@@ -128,7 +130,9 @@ public class ListingsController : ControllerBase
         PropertyType.CommercialStorage,
         PropertyType.IndustrialStorage,
         PropertyType.IndustrialWarehouse,
-        PropertyType.ShoppingPlaza
+        PropertyType.ShoppingPlaza,
+        PropertyType.House,
+        PropertyType.Condo
     };
 
     // Property types the "Reporte de Análisis Residencial" applies to — mirrors the frontend's
