@@ -48,6 +48,7 @@ public class GeomarketingController : ControllerBase
     private readonly IAppreciationPotentialService _appreciationPotentialService;
     private readonly IOportunidadService _oportunidadService;
     private readonly IOportunidadSettingsProvider _oportunidadSettingsProvider;
+    private readonly IOportunidadSignalCalculator _oportunidadSignalCalculator;
     private readonly ApplicationDbContext _db;
     private readonly IMemoryCache _cache;
     private readonly ILogger<GeomarketingController> _logger;
@@ -60,6 +61,7 @@ public class GeomarketingController : ControllerBase
         IAppreciationPotentialService appreciationPotentialService,
         IOportunidadService oportunidadService,
         IOportunidadSettingsProvider oportunidadSettingsProvider,
+        IOportunidadSignalCalculator oportunidadSignalCalculator,
         ApplicationDbContext db,
         IMemoryCache cache,
         ILogger<GeomarketingController> logger,
@@ -71,6 +73,7 @@ public class GeomarketingController : ControllerBase
         _appreciationPotentialService = appreciationPotentialService;
         _oportunidadService = oportunidadService;
         _oportunidadSettingsProvider = oportunidadSettingsProvider;
+        _oportunidadSignalCalculator = oportunidadSignalCalculator;
         _db = db;
         _cache = cache;
         _logger = logger;
@@ -923,26 +926,63 @@ public class GeomarketingController : ControllerBase
             List<OportunidadDto> result;
             if (usePrecomputed)
             {
+                // A precomputed row's own VialidadScore can be stuck null forever otherwise — it
+                // was frozen at whatever OverpassRoadNetworkService returned during that giro's one
+                // region-wide recompute (admin-triggered, real $ cost per re-run, see this
+                // endpoint's own comment) and nothing else ever retries it. Retrying live here is
+                // free in the failure case (same Overpass call recompute would have made) and only
+                // costs one more Overpass lookup per still-null AGEB in view (never DENUE/Places —
+                // vialidad doesn't depend on giro) — nowhere near a full recompute's cost. A
+                // success is persisted back (below) so every future view of this exact AGEB, in any
+                // giro, is fixed for good; a repeat failure just leaves the row as it was.
+                var refreshTasks = agebs.Select(async a =>
+                {
+                    var s = precomputed[a.Cvegeo];
+                    if (s.VialidadScore is not null) return (Cvegeo: a.Cvegeo, VialidadScore: s.VialidadScore, VialidadExplanation: s.VialidadExplanation, Refreshed: false);
+                    var centroid = a.Boundary.Centroid;
+                    var (score, explanation) = await _oportunidadSignalCalculator.ComputeVialidadSignalAsync(a.Cvegeo, centroid.Y, centroid.X, cancellationToken);
+                    return (Cvegeo: a.Cvegeo, VialidadScore: score, VialidadExplanation: explanation, Refreshed: score is not null);
+                }).ToList();
+                var refreshed = await Task.WhenAll(refreshTasks);
+                var refreshByCvegeo = refreshed.ToDictionary(r => r.Cvegeo);
+
                 result = agebs.Select(a =>
                 {
                     var s = precomputed[a.Cvegeo];
+                    var r = refreshByCvegeo[a.Cvegeo];
                     return new OportunidadDto
                     {
                         Cvegeo = a.Cvegeo,
                         Boundary = ToGeoJsonElement(a.Boundary),
-                        Puntaje = OportunidadScoring.Blend(s.DemandaPercentil, s.VialidadScore, settings.VialidadWeight),
+                        Puntaje = OportunidadScoring.Blend(s.DemandaPercentil, r.VialidadScore, settings.VialidadWeight),
                         DemandaPercentil = s.DemandaPercentil,
-                        Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, s.VialidadScore),
+                        Confianza = OportunidadScoring.Confianza(s.PoblacionVecindad, s.NeighborCount, s.OfertaVecindad, r.VialidadScore),
                         PoblacionVecindad = s.PoblacionVecindad,
                         OfertaVecindad = s.OfertaVecindad,
                         OfertaEnPoligono = s.OfertaEnPoligono,
                         SameBrandNearby = s.SameBrandNearby,
                         OfertaDataSource = s.OfertaDataSource,
                         HuffCapturedDemand = s.HuffCapturedDemand,
-                        VialidadScore = s.VialidadScore,
-                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.OfertaEnPoligono, s.OfertaDataSource, s.HuffCapturedDemand, s.VialidadExplanation, regionWide: true, s.SameBrandNearby)
+                        VialidadScore = r.VialidadScore,
+                        Explanation = OportunidadScoring.Explanation(s.PoblacionVecindad, s.OfertaVecindad, s.OfertaEnPoligono, s.OfertaDataSource, s.HuffCapturedDemand, r.VialidadExplanation, regionWide: true, s.SameBrandNearby)
                     };
                 }).ToList();
+
+                var toPersist = refreshed.Where(r => r.Refreshed).ToList();
+                if (toPersist.Count > 0)
+                {
+                    var cvegeosToPersist = toPersist.Select(r => r.Cvegeo).ToList();
+                    var rowsToUpdate = await _db.OportunidadScores
+                        .Where(sc => sc.GiroKey == giro && cvegeosToPersist.Contains(sc.Cvegeo))
+                        .ToListAsync(cancellationToken);
+                    foreach (var row in rowsToUpdate)
+                    {
+                        var r = refreshByCvegeo[row.Cvegeo];
+                        row.VialidadScore = r.VialidadScore;
+                        row.VialidadExplanation = r.VialidadExplanation;
+                    }
+                    await _db.SaveChangesAsync(cancellationToken);
+                }
             }
             else
             {
