@@ -200,6 +200,17 @@ public class AppreciationPotentialAtPointDto
     public List<string> Explanations { get; set; } = new();
 }
 
+// One OSM way segment for the "Vialidades principales y secundarias" map layer
+// (GeomarketingController.GetRoads) — unlike NearbyRoadDto (ViabilityDtos.cs, a single property's
+// nearest road), this has no DistanceMeters/reference point: a city has many same-named avenue
+// segments across a whole viewport, and every one of them needs to be drawn, not just the closest.
+public class RoadSegmentDto
+{
+    public string? Name { get; set; }
+    public string Classification { get; set; } = string.Empty;
+    public List<LatLngDto> Geometry { get; set; } = new();
+}
+
 public class PopulationDensityDto
 {
     public int Population { get; set; }

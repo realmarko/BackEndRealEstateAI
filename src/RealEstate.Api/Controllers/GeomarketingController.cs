@@ -49,6 +49,7 @@ public class GeomarketingController : ControllerBase
     private readonly IOportunidadService _oportunidadService;
     private readonly IOportunidadSettingsProvider _oportunidadSettingsProvider;
     private readonly IOportunidadSignalCalculator _oportunidadSignalCalculator;
+    private readonly IRoadNetworkService _roadNetworkService;
     private readonly ApplicationDbContext _db;
     private readonly IMemoryCache _cache;
     private readonly ILogger<GeomarketingController> _logger;
@@ -62,6 +63,7 @@ public class GeomarketingController : ControllerBase
         IOportunidadService oportunidadService,
         IOportunidadSettingsProvider oportunidadSettingsProvider,
         IOportunidadSignalCalculator oportunidadSignalCalculator,
+        IRoadNetworkService roadNetworkService,
         ApplicationDbContext db,
         IMemoryCache cache,
         ILogger<GeomarketingController> logger,
@@ -74,6 +76,7 @@ public class GeomarketingController : ControllerBase
         _oportunidadService = oportunidadService;
         _oportunidadSettingsProvider = oportunidadSettingsProvider;
         _oportunidadSignalCalculator = oportunidadSignalCalculator;
+        _roadNetworkService = roadNetworkService;
         _db = db;
         _cache = cache;
         _logger = logger;
@@ -459,6 +462,52 @@ public class GeomarketingController : ControllerBase
         {
             _logger.LogError(ex, "Failed to list AGEBs in bounds {SwLat},{SwLng} - {NeLat},{NeLng}", swLat, swLng, neLat, neLng);
             return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Could not load census zones right now." });
+        }
+    }
+
+    // GET /api/geomarketing/roads?swLat=&swLng=&neLat=&neLng= — primary/secondary roads
+    // (OpenStreetMap/Overpass) inside the viewport, for the "Vialidades principales y secundarias"
+    // map layer (map-view.component.ts). Same colors/classification as the viability report's own
+    // road legend (ViabilityReportPageComponent.ROAD_LINE_STYLES) — just drawn across a whole
+    // viewport instead of around one property. Its own, much smaller bounds cap
+    // (IRoadNetworkService.MaxBoundsSpanDegrees) than the AGEB-backed endpoints above: this hits
+    // Overpass directly, not an internal DB, and opt-in/one-shot on the frontend (not
+    // auto-refetched on pan) for the same reason the appreciation-potential layer is.
+    [HttpGet("roads")]
+    [EnableRateLimiting("geomarketing")]
+    public async Task<ActionResult<List<RoadSegmentDto>>> GetRoads(
+        [FromQuery] double swLat,
+        [FromQuery] double swLng,
+        [FromQuery] double neLat,
+        [FromQuery] double neLng,
+        CancellationToken cancellationToken)
+    {
+        if (!GeoValidation.IsValidLat(swLat)) return BadRequest(new { message = "swLat must be a finite number between -90 and 90." });
+        if (!GeoValidation.IsValidLat(neLat)) return BadRequest(new { message = "neLat must be a finite number between -90 and 90." });
+        if (!GeoValidation.IsValidLng(swLng)) return BadRequest(new { message = "swLng must be a finite number between -180 and 180." });
+        if (!GeoValidation.IsValidLng(neLng)) return BadRequest(new { message = "neLng must be a finite number between -180 and 180." });
+        if (swLat >= neLat) return BadRequest(new { message = "swLat must be less than neLat." });
+        if (swLng >= neLng) return BadRequest(new { message = "swLng must be less than neLng." });
+
+        if (neLat - swLat > IRoadNetworkService.MaxBoundsSpanDegrees || neLng - swLng > IRoadNetworkService.MaxBoundsSpanDegrees)
+            return BadRequest(new { message = "Area too large for this layer — zoom in further." });
+
+        try
+        {
+            var roads = await _roadNetworkService.FindMajorAndSecondaryRoadsInBoundsAsync(swLat, swLng, neLat, neLng, cancellationToken);
+            return roads.Select(r => new RoadSegmentDto
+            {
+                Name = r.Name,
+                Classification = r.Classification,
+                Geometry = (r.Geometry ?? Array.Empty<(double Lat, double Lng)>())
+                    .Select(p => new LatLngDto { Lat = p.Lat, Lng = p.Lng })
+                    .ToList()
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to fetch roads in bounds {SwLat},{SwLng} - {NeLat},{NeLng}", swLat, swLng, neLat, neLng);
+            return StatusCode(StatusCodes.Status502BadGateway, new { message = "No se pudo cargar la capa de vialidades en este momento." });
         }
     }
 

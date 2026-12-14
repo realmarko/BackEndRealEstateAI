@@ -21,6 +21,19 @@ public interface IRoadNetworkService
     // a generic word like "camionera"), but OSM tags them properly (highway=bus_stop,
     // amenity=bus_station), so this reuses the same Overpass plumbing as the roads lookup above.
     Task<List<NearbyRoad>> FindTransitNearbyAsync(double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default);
+
+    // Every primary/secondary road segment inside a viewport — for the /mapa "Vialidades
+    // principales y secundarias" layer (map-view.component.ts), NOT for a single property's
+    // nearest road. Unlike the two methods above, this keeps every OSM way segment found (no
+    // "closest to a point" dedup — a city has many segments of the same named avenue, and a line
+    // layer needs to draw all of them, not just the nearest one).
+    Task<List<NearbyRoad>> FindMajorAndSecondaryRoadsInBoundsAsync(double swLat, double swLng, double neLat, double neLng, CancellationToken cancellationToken = default);
+
+    // Smaller span than the AGEB-backed endpoints' own 2.0° cap (GeomarketingController's
+    // MaxAgebBoundsSpanDegrees) — those read an internal DB; this hits the same free, already-hedged
+    // Overpass mirrors above directly, and a city-wide viewport alone can return hundreds of
+    // primary/secondary segments.
+    const double MaxBoundsSpanDegrees = 0.15;
 }
 
 public class OverpassRoadNetworkService : IRoadNetworkService
@@ -75,6 +88,18 @@ public class OverpassRoadNetworkService : IRoadNetworkService
         return QueryCachedAsync("osm-transit", lat, lng, radiusMeters, query, ClassifyTransit, cancellationToken);
     }
 
+    public Task<List<NearbyRoad>> FindMajorAndSecondaryRoadsInBoundsAsync(double swLat, double swLng, double neLat, double neLng, CancellationToken cancellationToken = default)
+    {
+        var body = $"way[\"highway\"~\"^(primary|secondary)$\"]({Coord(swLat)},{Coord(swLng)},{Coord(neLat)},{Coord(neLng)});";
+        var cacheKey = $"osm-roads-bounds:{Math.Round(swLat, CoordinatePrecision)}:{Math.Round(swLng, CoordinatePrecision)}:{Math.Round(neLat, CoordinatePrecision)}:{Math.Round(neLng, CoordinatePrecision)}";
+        return _cache.GetOrCreateAsync(cacheKey, async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = CacheDuration;
+            var query = $"[out:json][timeout:10];{body}out tags geom;";
+            return await RaceAcrossMirrorsAsync((baseUrl, ct) => FetchBoundsFromAsync(baseUrl, query, ClassifyRoad, ct), cancellationToken);
+        })!;
+    }
+
     private static string Coord(double value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static string ClassifyRoad(JsonElement tags)
@@ -106,7 +131,7 @@ public class OverpassRoadNetworkService : IRoadNetworkService
         })!;
     }
 
-    private async Task<List<NearbyRoad>> FetchAsync(double lat, double lng, string overpassBody, Func<JsonElement, string> classify, CancellationToken cancellationToken)
+    private Task<List<NearbyRoad>> FetchAsync(double lat, double lng, string overpassBody, Func<JsonElement, string> classify, CancellationToken cancellationToken)
     {
         // "geom" adds each way's full node-by-node shape (used to draw the highlighted road line
         // on the map); deliberately NOT combined with "center" here — overpass.openstreetmap.fr
@@ -116,7 +141,15 @@ public class OverpassRoadNetworkService : IRoadNetworkService
         // both just fine. FetchFromAsync derives a way's position from its own geometry instead
         // of relying on the server's "center", so this works the same across every mirror.
         var query = $"[out:json][timeout:10];{overpassBody}out tags geom;";
+        return RaceAcrossMirrorsAsync((baseUrl, ct) => FetchFromAsync(baseUrl, query, lat, lng, classify, ct), cancellationToken);
+    }
 
+    // Shared hedge-across-mirrors loop — used by both FetchAsync (radius, "closest to a point"
+    // dedup) and FindMajorAndSecondaryRoadsInBoundsAsync (viewport, keep-everything) above. Takes
+    // the per-mirror fetch as a delegate so the two callers can each parse/dedup the Overpass
+    // response their own way without duplicating this racing state machine.
+    private async Task<List<NearbyRoad>> RaceAcrossMirrorsAsync(Func<string, CancellationToken, Task<List<NearbyRoad>>> fetchFromMirror, CancellationToken cancellationToken)
+    {
         // Hedged mirror requests, not a bare sequential retry and NOT a naive always-race-all-3
         // either (an earlier version of this fix did that — reviewed and reverted: it triples
         // Overpass load on every single lookup, even the common case where the first mirror
@@ -140,7 +173,7 @@ public class OverpassRoadNetworkService : IRoadNetworkService
 
         void LaunchNextMirror()
         {
-            fetches.Add(FetchFromAsync(BaseUrls[mirrorsLaunched], query, lat, lng, classify, linkedCts.Token));
+            fetches.Add(fetchFromMirror(BaseUrls[mirrorsLaunched], linkedCts.Token));
             mirrorsLaunched++;
         }
 
@@ -259,5 +292,52 @@ public class OverpassRoadNetworkService : IRoadNetworkService
         }
 
         return byKey.Values.ToList();
+    }
+
+    // Unlike FetchFromAsync above, this keeps every way segment rather than deduping to the one
+    // closest to a reference point — a viewport has no single reference point, and a city-wide
+    // avenue is already split into many same-named OSM ways that all need drawing, not merging
+    // into one. A way with no "geometry" (shouldn't happen for the "geom" output format used here,
+    // but defend anyway) or fewer than 2 points can't be drawn as a line, so it's skipped.
+    private async Task<List<NearbyRoad>> FetchBoundsFromAsync(string baseUrl, string query, Func<JsonElement, string> classify, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}?data={Uri.EscapeDataString(query)}");
+        request.Headers.UserAgent.ParseAdd("EspacialComMx-RoadsLayer/1.0 (+https://espacial.com.mx)");
+
+        using var response = await _http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+        if (!document.RootElement.TryGetProperty("elements", out var elements))
+            return new List<NearbyRoad>();
+
+        var results = new List<NearbyRoad>();
+        foreach (var element in elements.EnumerateArray())
+        {
+            if (!element.TryGetProperty("geometry", out var geometryEl) || geometryEl.ValueKind != JsonValueKind.Array)
+                continue;
+
+            var geometry = geometryEl.EnumerateArray()
+                .Select(p => (p.GetProperty("lat").GetDouble(), p.GetProperty("lon").GetDouble()))
+                .ToList();
+            if (geometry.Count < 2) continue;
+
+            var mid = geometry[geometry.Count / 2];
+
+            string? name = null;
+            var classification = "Vialidad";
+            if (element.TryGetProperty("tags", out var tags))
+            {
+                if (tags.TryGetProperty("name", out var nameEl)) name = nameEl.GetString();
+                else if (tags.TryGetProperty("ref", out var refEl)) name = refEl.GetString();
+                classification = classify(tags);
+            }
+
+            results.Add(new NearbyRoad(name, classification, mid.Item1, mid.Item2, geometry));
+        }
+
+        return results;
     }
 }
