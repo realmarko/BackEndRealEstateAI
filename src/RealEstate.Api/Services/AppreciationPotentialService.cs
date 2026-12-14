@@ -51,7 +51,11 @@ public class AppreciationPotentialService : IAppreciationPotentialService
     // room for the case where the first mirror or two are having a slow day (confirmed live
     // 2026-11-24: this signal was excluded despite real road data existing, because the
     // first-tried mirror alone ate the entire old 6s budget before even trying the others).
-    private static readonly TimeSpan ConnectivitySignalTimeout = TimeSpan.FromSeconds(8);
+    // Raised again to 15s 2026-12-13 — see OportunidadSignalCalculator.ConnectivitySignalTimeout's
+    // own comment: confirmed live that two of the three Overpass mirrors were both returning HTML
+    // error pages with a 200 status, pushing every lookup onto the hedge chase's third mirror,
+    // which 8s wasn't consistently enough room for.
+    private static readonly TimeSpan ConnectivitySignalTimeout = TimeSpan.FromSeconds(15);
 
     // Below this many Active listings inside the AGEB's own boundary in the trailing 12 months,
     // a price/sqft trend is noise, not a signal — excluded (not scored as 0) same as every other

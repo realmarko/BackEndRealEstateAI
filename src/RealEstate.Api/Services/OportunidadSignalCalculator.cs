@@ -37,8 +37,17 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     public const double NeighborhoodRadiusMeters = 1000;
 
     // Same timeout AppreciationPotentialService.ConnectivitySignalTimeout uses, same reasoning:
-    // Overpass's free mirrors are occasionally all slow or down at once.
-    private static readonly TimeSpan ConnectivitySignalTimeout = TimeSpan.FromSeconds(8);
+    // Overpass's free mirrors are occasionally all slow or down at once. Raised from 8s to 15s
+    // 2026-12-13: confirmed live in prod logs that every /mapa "Vialidad" lookup was coming back
+    // "no disponible" because overpass-api.de and overpass.kumi.systems (the first two of three
+    // mirrors OverpassRoadNetworkService.FetchAsync hedges across) were BOTH returning their own
+    // HTML error pages with a 200 status instead of real JSON — the exact failure mode that
+    // class's own FetchAsync comment already documents for kumi.systems alone, now hitting two
+    // mirrors at once. Each failing fast still costs the 2s HedgeDelay before the third (working)
+    // mirror even launches, and this call awaits TWO such hedge chases concurrently (roads AND
+    // transit) — 8s wasn't enough slack for the only-healthy mirror to answer before this
+    // CancelAfter fired and threw away an otherwise-successful result.
+    private static readonly TimeSpan ConnectivitySignalTimeout = TimeSpan.FromSeconds(15);
 
     private readonly IDbContextFactory<ApplicationDbContext> _dbContextFactory;
     private readonly IDenueService _denueService;
