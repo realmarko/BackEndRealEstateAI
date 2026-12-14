@@ -18,6 +18,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<ListingViabilityMatch> ListingViabilityMatches => Set<ListingViabilityMatch>();
     public DbSet<SavedSearch> SavedSearches => Set<SavedSearch>();
     public DbSet<AgebPopulation> AgebPopulations => Set<AgebPopulation>();
+    public DbSet<RoadNetworkSegment> RoadNetworkSegments => Set<RoadNetworkSegment>();
     public DbSet<MunicipalBoundary> MunicipalBoundaries => Set<MunicipalBoundary>();
     public DbSet<MexicanState> MexicanStates => Set<MexicanState>();
     public DbSet<ErrorLog> ErrorLogs => Set<ErrorLog>();
@@ -340,6 +341,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             // GIST, not the default B-tree — required for PostGIS's ST_Contains to use an index
             // instead of scanning every AGEB polygon on every opportunity-analysis map click.
             entity.HasIndex(a => a.Boundary).HasMethod("GIST");
+        });
+
+        builder.Entity<RoadNetworkSegment>(entity =>
+        {
+            entity.Property(r => r.Classification).HasMaxLength(40);
+            // Same reasoning as AgebPopulation.Boundary above — GIST so the /roads viewport query
+            // (ST_Intersects against a bbox) can use the index instead of scanning every segment.
+            entity.HasIndex(r => r.Path).HasMethod("GIST");
         });
 
         builder.Entity<OportunidadScore>(entity =>

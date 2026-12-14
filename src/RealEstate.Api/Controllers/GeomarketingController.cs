@@ -49,7 +49,6 @@ public class GeomarketingController : ControllerBase
     private readonly IOportunidadService _oportunidadService;
     private readonly IOportunidadSettingsProvider _oportunidadSettingsProvider;
     private readonly IOportunidadSignalCalculator _oportunidadSignalCalculator;
-    private readonly IRoadNetworkService _roadNetworkService;
     private readonly ApplicationDbContext _db;
     private readonly IMemoryCache _cache;
     private readonly ILogger<GeomarketingController> _logger;
@@ -63,7 +62,6 @@ public class GeomarketingController : ControllerBase
         IOportunidadService oportunidadService,
         IOportunidadSettingsProvider oportunidadSettingsProvider,
         IOportunidadSignalCalculator oportunidadSignalCalculator,
-        IRoadNetworkService roadNetworkService,
         ApplicationDbContext db,
         IMemoryCache cache,
         ILogger<GeomarketingController> logger,
@@ -76,7 +74,6 @@ public class GeomarketingController : ControllerBase
         _oportunidadService = oportunidadService;
         _oportunidadSettingsProvider = oportunidadSettingsProvider;
         _oportunidadSignalCalculator = oportunidadSignalCalculator;
-        _roadNetworkService = roadNetworkService;
         _db = db;
         _cache = cache;
         _logger = logger;
@@ -465,14 +462,16 @@ public class GeomarketingController : ControllerBase
         }
     }
 
-    // GET /api/geomarketing/roads?swLat=&swLng=&neLat=&neLng= — primary/secondary roads
-    // (OpenStreetMap/Overpass) inside the viewport, for the "Vialidades principales y secundarias"
-    // map layer (map-view.component.ts). Same colors/classification as the viability report's own
-    // road legend (ViabilityReportPageComponent.ROAD_LINE_STYLES) — just drawn across a whole
-    // viewport instead of around one property. Its own, much smaller bounds cap
-    // (IRoadNetworkService.MaxBoundsSpanDegrees) than the AGEB-backed endpoints above: this hits
-    // Overpass directly, not an internal DB, and opt-in/one-shot on the frontend (not
-    // auto-refetched on pan) for the same reason the appreciation-potential layer is.
+    // GET /api/geomarketing/roads?swLat=&swLng=&neLat=&neLng= — principal/secondary roads inside
+    // the viewport, for the "Vialidades principales y secundarias" map layer (map-view.component.ts).
+    // Same colors/classification as the viability report's own road legend
+    // (ViabilityReportPageComponent.ROAD_LINE_STYLES) — just drawn across a whole viewport instead
+    // of around one property. Backed by our own database/data-imports/vialidades-principales/
+    // import (INEGI's Marco Geoestadístico "ejes de vialidad" layer) rather than live Overpass
+    // calls — same reasoning and same 2.0° cap as the AGEB-backed endpoints above, now that this
+    // reads an internal, indexed table instead of a free, rate-limited external API. Only
+    // Puebla/Tlaxcala/Querétaro are imported (see that folder's README) — a viewport over any
+    // other state returns an empty list, same as the AGEB layer's own coverage gap.
     [HttpGet("roads")]
     [EnableRateLimiting("geomarketing")]
     public async Task<ActionResult<List<RoadSegmentDto>>> GetRoads(
@@ -489,25 +488,28 @@ public class GeomarketingController : ControllerBase
         if (swLat >= neLat) return BadRequest(new { message = "swLat must be less than neLat." });
         if (swLng >= neLng) return BadRequest(new { message = "swLng must be less than neLng." });
 
-        if (neLat - swLat > IRoadNetworkService.MaxBoundsSpanDegrees || neLng - swLng > IRoadNetworkService.MaxBoundsSpanDegrees)
+        if (neLat - swLat > MaxAgebBoundsSpanDegrees || neLng - swLng > MaxAgebBoundsSpanDegrees)
             return BadRequest(new { message = "Area too large for this layer — zoom in further." });
+
+        var bbox = GeoFactory.CreateBoundingBox(swLat, swLng, neLat, neLng);
 
         try
         {
-            var roads = await _roadNetworkService.FindMajorAndSecondaryRoadsInBoundsAsync(swLat, swLng, neLat, neLng, cancellationToken);
-            return roads.Select(r => new RoadSegmentDto
+            var segments = await _db.RoadNetworkSegments.AsNoTracking()
+                .Where(r => r.Path.Intersects(bbox))
+                .ToListAsync(cancellationToken);
+
+            return segments.Select(r => new RoadSegmentDto
             {
                 Name = r.Name,
                 Classification = r.Classification,
-                Geometry = (r.Geometry ?? Array.Empty<(double Lat, double Lng)>())
-                    .Select(p => new LatLngDto { Lat = p.Lat, Lng = p.Lng })
-                    .ToList()
+                Geometry = r.Path.Coordinates.Select(c => new LatLngDto { Lat = c.Y, Lng = c.X }).ToList()
             }).ToList();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
         {
             _logger.LogError(ex, "Failed to fetch roads in bounds {SwLat},{SwLng} - {NeLat},{NeLng}", swLat, swLng, neLat, neLng);
-            return StatusCode(StatusCodes.Status502BadGateway, new { message = "No se pudo cargar la capa de vialidades en este momento." });
+            return StatusCode(StatusCodes.Status500InternalServerError, new { message = "No se pudo cargar la capa de vialidades en este momento." });
         }
     }
 

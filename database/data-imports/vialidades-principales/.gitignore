@@ -1,0 +1,6 @@
+node_modules/
+*.shp
+*.shx
+*.dbf
+*.prj
+*.cpg

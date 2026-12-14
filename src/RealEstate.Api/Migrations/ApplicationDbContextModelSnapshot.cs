@@ -3293,6 +3293,41 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("refresh_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.RoadNetworkSegment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Classification")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("classification");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<Geometry>("Path")
+                        .IsRequired()
+                        .HasColumnType("geometry")
+                        .HasColumnName("path");
+
+                    b.HasKey("Id")
+                        .HasName("pk_road_network_segments");
+
+                    b.HasIndex("Path")
+                        .HasDatabaseName("ix_road_network_segments_path");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Path"), "GIST");
+
+                    b.ToTable("road_network_segments", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.SaleProcess", b =>
                 {
                     b.Property<Guid>("Id")
