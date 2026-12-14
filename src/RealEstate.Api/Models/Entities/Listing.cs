@@ -139,6 +139,16 @@ public class Listing
     public bool? HasPropertyTaxDebt { get; set; }            // predial
     public bool? HasWaterDebt { get; set; }
 
+    // Financing the seller/agent is open to for this listing — only meaningful for
+    // ListingType.Sale (frontend-gated: ListingFormComponent shows this section only when
+    // form.value.type === 'sale'), mirrors the 3 real options already collected from the buyer's
+    // side on Inquiry.FundingMethod (Cash/BankLoan/InfonavitFovissste — that enum's NotSure value
+    // doesn't apply here, which is why this isn't just FundingMethod[] on the listing). All three
+    // independent, not mutually exclusive — a seller can accept more than one.
+    public bool? AcceptsCashPayment { get; set; }
+    public bool? AcceptsBankFinancing { get; set; }
+    public bool? AcceptsInfonavitFovissste { get; set; }
+
     // Dimensions
     public decimal? FrontageWidthMeters { get; set; }
     public decimal? FrontageDepthMeters { get; set; }

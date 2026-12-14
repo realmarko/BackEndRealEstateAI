@@ -641,6 +641,9 @@ public class ListingsController : ControllerBase
             IsFreeOfLiens = dto.IsFreeOfLiens,
             HasPropertyTaxDebt = dto.HasPropertyTaxDebt,
             HasWaterDebt = dto.HasWaterDebt,
+            AcceptsCashPayment = dto.AcceptsCashPayment,
+            AcceptsBankFinancing = dto.AcceptsBankFinancing,
+            AcceptsInfonavitFovissste = dto.AcceptsInfonavitFovissste,
             FrontageWidthMeters = dto.FrontageWidthMeters,
             FrontageDepthMeters = dto.FrontageDepthMeters,
             CommercialUnitCount = dto.CommercialUnitCount,
@@ -1385,6 +1388,9 @@ public class ListingsController : ControllerBase
             IsFreeOfLiens = dto.IsFreeOfLiens,
             HasPropertyTaxDebt = dto.HasPropertyTaxDebt,
             HasWaterDebt = dto.HasWaterDebt,
+            AcceptsCashPayment = dto.AcceptsCashPayment,
+            AcceptsBankFinancing = dto.AcceptsBankFinancing,
+            AcceptsInfonavitFovissste = dto.AcceptsInfonavitFovissste,
             FrontageWidthMeters = dto.FrontageWidthMeters,
             FrontageDepthMeters = dto.FrontageDepthMeters,
             CommercialUnitCount = dto.CommercialUnitCount,
@@ -1590,6 +1596,9 @@ public class ListingsController : ControllerBase
         listing.IsFreeOfLiens = dto.IsFreeOfLiens;
         listing.HasPropertyTaxDebt = dto.HasPropertyTaxDebt;
         listing.HasWaterDebt = dto.HasWaterDebt;
+        listing.AcceptsCashPayment = dto.AcceptsCashPayment;
+        listing.AcceptsBankFinancing = dto.AcceptsBankFinancing;
+        listing.AcceptsInfonavitFovissste = dto.AcceptsInfonavitFovissste;
         listing.FrontageWidthMeters = dto.FrontageWidthMeters;
         listing.FrontageDepthMeters = dto.FrontageDepthMeters;
         listing.CommercialUnitCount = dto.CommercialUnitCount;

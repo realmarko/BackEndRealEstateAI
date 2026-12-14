@@ -81,6 +81,9 @@ public class ListingCreateDto
     public bool? IsFreeOfLiens { get; set; }
     public bool? HasPropertyTaxDebt { get; set; }
     public bool? HasWaterDebt { get; set; }
+    public bool? AcceptsCashPayment { get; set; }
+    public bool? AcceptsBankFinancing { get; set; }
+    public bool? AcceptsInfonavitFovissste { get; set; }
     [Range(0, 10000)] public decimal? FrontageWidthMeters { get; set; }
     [Range(0, 10000)] public decimal? FrontageDepthMeters { get; set; }
     [Range(0, 500)] public int? CommercialUnitCount { get; set; }
@@ -222,6 +225,9 @@ public class ListingDto
     public bool? IsFreeOfLiens { get; set; }
     public bool? HasPropertyTaxDebt { get; set; }
     public bool? HasWaterDebt { get; set; }
+    public bool? AcceptsCashPayment { get; set; }
+    public bool? AcceptsBankFinancing { get; set; }
+    public bool? AcceptsInfonavitFovissste { get; set; }
     public decimal? FrontageWidthMeters { get; set; }
     public decimal? FrontageDepthMeters { get; set; }
     public int? CommercialUnitCount { get; set; }

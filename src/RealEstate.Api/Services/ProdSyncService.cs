@@ -220,6 +220,9 @@ public class ProdSyncService : IProdSyncService
         Add("IsFreeOfLiens", listing.IsFreeOfLiens);
         Add("HasPropertyTaxDebt", listing.HasPropertyTaxDebt);
         Add("HasWaterDebt", listing.HasWaterDebt);
+        Add("AcceptsCashPayment", listing.AcceptsCashPayment);
+        Add("AcceptsBankFinancing", listing.AcceptsBankFinancing);
+        Add("AcceptsInfonavitFovissste", listing.AcceptsInfonavitFovissste);
         Add("FrontageWidthMeters", listing.FrontageWidthMeters);
         Add("FrontageDepthMeters", listing.FrontageDepthMeters);
         Add("CommercialUnitCount", listing.CommercialUnitCount);

@@ -2135,6 +2135,18 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool?>("AcceptsBankFinancing")
+                        .HasColumnType("boolean")
+                        .HasColumnName("accepts_bank_financing");
+
+                    b.Property<bool?>("AcceptsCashPayment")
+                        .HasColumnType("boolean")
+                        .HasColumnName("accepts_cash_payment");
+
+                    b.Property<bool?>("AcceptsInfonavitFovissste")
+                        .HasColumnType("boolean")
+                        .HasColumnName("accepts_infonavit_fovissste");
+
                     b.Property<int>("AreaSqFt")
                         .HasColumnType("integer")
                         .HasColumnName("area_sq_ft");
