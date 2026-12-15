@@ -19,6 +19,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<SavedSearch> SavedSearches => Set<SavedSearch>();
     public DbSet<AgebPopulation> AgebPopulations => Set<AgebPopulation>();
     public DbSet<RoadNetworkSegment> RoadNetworkSegments => Set<RoadNetworkSegment>();
+    public DbSet<WaterFeature> WaterFeatures => Set<WaterFeature>();
+    public DbSet<WaterBody> WaterBodies => Set<WaterBody>();
+    public DbSet<RailwaySegment> RailwaySegments => Set<RailwaySegment>();
     public DbSet<MunicipalBoundary> MunicipalBoundaries => Set<MunicipalBoundary>();
     public DbSet<MexicanState> MexicanStates => Set<MexicanState>();
     public DbSet<ErrorLog> ErrorLogs => Set<ErrorLog>();
@@ -348,6 +351,34 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             entity.Property(r => r.Classification).HasMaxLength(40);
             // Same reasoning as AgebPopulation.Boundary above — GIST so the /roads viewport query
             // (ST_Intersects against a bbox) can use the index instead of scanning every segment.
+            entity.HasIndex(r => r.Path).HasMethod("GIST");
+        });
+
+        builder.Entity<WaterFeature>(entity =>
+        {
+            // OsmId is the import's own natural key (see the entity's own comment) — not an
+            // auto-increment Id, so EF must be told explicitly which property is the key.
+            entity.HasKey(w => w.OsmId);
+            entity.Property(w => w.OsmId).ValueGeneratedNever();
+            entity.Property(w => w.Fclass).HasMaxLength(20);
+            // Same reasoning as RoadNetworkSegment.Path above — GIST so a future ST_DWithin
+            // buffer check (CONAGUA zona federal) can use the index.
+            entity.HasIndex(w => w.Path).HasMethod("GIST");
+        });
+
+        builder.Entity<WaterBody>(entity =>
+        {
+            entity.HasKey(w => w.OsmId);
+            entity.Property(w => w.OsmId).ValueGeneratedNever();
+            entity.Property(w => w.Fclass).HasMaxLength(20);
+            entity.HasIndex(w => w.Boundary).HasMethod("GIST");
+        });
+
+        builder.Entity<RailwaySegment>(entity =>
+        {
+            entity.HasKey(r => r.OsmId);
+            entity.Property(r => r.OsmId).ValueGeneratedNever();
+            entity.Property(r => r.Fclass).HasMaxLength(20);
             entity.HasIndex(r => r.Path).HasMethod("GIST");
         });
 

@@ -3243,6 +3243,38 @@ namespace RealEstate.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.RailwaySegment", b =>
+                {
+                    b.Property<long>("OsmId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("osm_id");
+
+                    b.Property<string>("Fclass")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("fclass");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<Geometry>("Path")
+                        .IsRequired()
+                        .HasColumnType("geometry")
+                        .HasColumnName("path");
+
+                    b.HasKey("OsmId")
+                        .HasName("pk_railway_segments");
+
+                    b.HasIndex("Path")
+                        .HasDatabaseName("ix_railway_segments_path");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Path"), "GIST");
+
+                    b.ToTable("railway_segments", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3579,6 +3611,70 @@ namespace RealEstate.Api.Migrations
                         .HasDatabaseName("ix_traffic_count_stations_latitude_longitude");
 
                     b.ToTable("traffic_count_stations", (string)null);
+                });
+
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.WaterBody", b =>
+                {
+                    b.Property<long>("OsmId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("osm_id");
+
+                    b.Property<Geometry>("Boundary")
+                        .IsRequired()
+                        .HasColumnType("geometry")
+                        .HasColumnName("boundary");
+
+                    b.Property<string>("Fclass")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("fclass");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.HasKey("OsmId")
+                        .HasName("pk_water_bodies");
+
+                    b.HasIndex("Boundary")
+                        .HasDatabaseName("ix_water_bodies_boundary");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Boundary"), "GIST");
+
+                    b.ToTable("water_bodies", (string)null);
+                });
+
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.WaterFeature", b =>
+                {
+                    b.Property<long>("OsmId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("osm_id");
+
+                    b.Property<string>("Fclass")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("fclass");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<Geometry>("Path")
+                        .IsRequired()
+                        .HasColumnType("geometry")
+                        .HasColumnName("path");
+
+                    b.HasKey("OsmId")
+                        .HasName("pk_water_features");
+
+                    b.HasIndex("Path")
+                        .HasDatabaseName("ix_water_features_path");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Path"), "GIST");
+
+                    b.ToTable("water_features", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
