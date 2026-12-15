@@ -138,6 +138,33 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             _logger.LogWarning(ex, "Population-density lookup failed during viability analysis at {Lat},{Lng}", lat, lng);
         }
 
+        // See CatchmentBarrier's own comment: discounts the AGEB's population when a mapped river/
+        // canal/railway actually splits it, since the raw AGEB total silently assumes the whole
+        // block is equally reachable from this point. Re-fetches the AGEB boundary separately from
+        // PopulationDensityService's own cached DTO (which doesn't carry geometry) — one extra
+        // indexed polygon lookup, not worth changing that service's public contract for.
+        double catchmentBarrierFraction = 1.0;
+        if (population is not null)
+        {
+            try
+            {
+                var point = GeoFactory.Instance.CreatePoint(new Coordinate(lng, lat));
+                var agebBoundary = await _db.AgebPopulations.AsNoTracking()
+                    .Where(a => a.Boundary.Contains(point))
+                    .Select(a => a.Boundary)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (agebBoundary is not null)
+                {
+                    catchmentBarrierFraction = await CatchmentBarrier.ReachableFractionAsync(_db, agebBoundary, lat, lng, cancellationToken);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Catchment-barrier lookup failed during viability analysis at {Lat},{Lng}", lat, lng);
+            }
+        }
+        var effectivePopulation = population is not null ? (int)Math.Round(population.Population * catchmentBarrierFraction) : (int?)null;
+
         var poiProximityTask = _poiProximityService.AnalizarAsync(lat, lng, cancellationToken);
         var transitTask = FindTransitGeneratorsAsync(lat, lng, cancellationToken);
         var nearbyRoadsTask = FindNearbyRoadsAsync(lat, lng, cancellationToken);
@@ -208,7 +235,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             Lat = lat,
             Lng = lng,
             PopulationDataAvailable = population is not null,
-            PopulationInRadius = population?.Population,
+            PopulationInRadius = effectivePopulation,
+            CatchmentBarrierFraction = catchmentBarrierFraction < 1.0 ? catchmentBarrierFraction : null,
             SocioeconomicScore = population?.SocioeconomicScore,
             PoiProximity = poiProximity,
             NearbyTransit = transit,
@@ -255,7 +283,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         foreach (var criterion in criteria)
         {
             result.Businesses.Add(await ScoreBusinessAsync(
-                criterion, lat, lng, lot, population, trafficCondition?.Level, nearbyTrafficCountStation is not null,
+                criterion, lat, lng, lot, population, effectivePopulation, catchmentBarrierFraction, trafficCondition?.Level, nearbyTrafficCountStation is not null,
                 nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, cancellationToken));
         }
 
@@ -364,6 +392,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         double lng,
         ViabilityLotContext lot,
         PopulationDensityDto? population,
+        int? effectivePopulation,
+        double catchmentBarrierFraction,
         TrafficCongestionLevel? trafficCongestion,
         bool hasNearbyTrafficCountStation,
         List<NearbyFraccionamiento> nearbyFraccionamientos,
@@ -899,14 +929,21 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             }
             else
             {
-                var passed = criterion.MinPopulationInRadius is null || population.Population >= criterion.MinPopulationInRadius.Value;
+                var pop = effectivePopulation ?? population.Population;
+                var passed = criterion.MinPopulationInRadius is null || pop >= criterion.MinPopulationInRadius.Value;
+                // CatchmentBarrier's own comment: a river/canal/vía férrea mapeado que de verdad
+                // parte la zona censal reduce cuánta de esa población es alcanzable sin cruzarlo —
+                // se nota aquí en vez de mostrar el total crudo como si todo fuera igual de cercano.
+                var barrierNote = catchmentBarrierFraction < 1.0
+                    ? $" (ajustado de {population.Population:N0} por un río/canal/vía férrea que cruza la zona censal — solo ~{catchmentBarrierFraction:P0} queda de este lado)."
+                    : ".";
                 checks.Add(new ViabilityCheckDto
                 {
                     Label = "Población cercana",
                     Passed = passed,
-                    Detail = criterion.MinPopulationInRadius is null
-                        ? $"Zona censal con {population.Population:N0} habitantes estimados."
-                        : $"Zona censal con {population.Population:N0} habitantes estimados ({(passed ? "cumple el mínimo recomendado de" : "por debajo del mínimo recomendado de")} {criterion.MinPopulationInRadius.Value:N0})."
+                    Detail = (criterion.MinPopulationInRadius is null
+                        ? $"Zona censal con {pop:N0} habitantes estimados"
+                        : $"Zona censal con {pop:N0} habitantes estimados ({(passed ? "cumple el mínimo recomendado de" : "por debajo del mínimo recomendado de")} {criterion.MinPopulationInRadius.Value:N0})") + barrierNote
                 });
             }
         }

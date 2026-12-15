@@ -224,7 +224,14 @@ public class ViabilityAnalysisDto
 {
     public double Lat { get; set; }
     public double Lng { get; set; }
+    // Already discounted by CatchmentBarrierFraction when a river/canal/railway splits the AGEB
+    // this is based on — see CatchmentBarrier's own comment. Not the raw census total.
     public int? PopulationInRadius { get; set; }
+    // Set only when a mapped barrier actually cuts PopulationInRadius down from the AGEB's raw
+    // total — e.g. 0.42 means only ~42% of the census block's population is on this point's side.
+    // Null (not 1.0) when nothing crosses the AGEB, so the frontend can tell "no barrier" from
+    // "barrier found but it didn't reduce anything."
+    public double? CatchmentBarrierFraction { get; set; }
     public double? SocioeconomicScore { get; set; }
     public bool PopulationDataAvailable { get; set; }
     public List<BusinessViabilityDto> Businesses { get; set; } = new();
