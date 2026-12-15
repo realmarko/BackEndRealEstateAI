@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # .NET/NuGet packages (RealEstate.sln covers both src/RealEstate.Api and tests/RealEstate.Api.Tests)
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+
+  # The workflow actions themselves (actions/checkout, setup-dotnet, aws-actions/configure-aws-credentials, ...)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

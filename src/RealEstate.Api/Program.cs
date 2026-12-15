@@ -493,11 +493,42 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseMiddleware<GlobalExceptionMiddleware>();
+
+// Basic security headers every response should carry — none of this existed before 2026-12-15.
+// Skipped in Development so a local `ng serve`/Swagger session over plain http isn't fighting HSTS
+// (which browsers cache per-origin and don't easily let you undo).
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
+    context.Response.Headers.Append("X-Frame-Options", "DENY");
+    context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
+    await next();
+});
+
 app.UseHttpsRedirection();
 app.UseCors("Default");
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
+
+// Unauthenticated. Found 2026-12-15: a migration that conflicted with a table already present in
+// prod (created out-of-band, outside EF's own history) crash-looped the app on every boot, but the
+// deploy workflow's own "Verify health" step read EB's health metric seconds after rollout —
+// before EB's health aggregation had sampled enough failed requests to flip from Green — and
+// reported success on a prod instance that was already down. Hitting this endpoint directly, with
+// retries over a longer window (see deploy-dev.yml/deploy-prod.yml), is what actually proves the
+// new version is serving requests, not just that EB's rollout finished. Also pings the DB
+// (CanConnectAsync, not a real query — no table/model dependency, so it can't itself fail on a
+// migration mismatch) since "process is up" and "process can reach RDS" are the two ways this app
+// has actually gone down before (today's migration conflict; a rotated/wrong DB credential would be
+// the same failure mode as today but silent, since the process itself stays up).
+app.MapGet("/health", async (ApplicationDbContext db) =>
+    await db.Database.CanConnectAsync() ? Results.Ok("healthy") : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
 
 app.Run();

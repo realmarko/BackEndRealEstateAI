@@ -14,6 +14,7 @@ env:
   EB_APP_NAME: RealEstateApp
   EB_ENV_NAME: realestateapp-dev
   EB_BUCKET: elasticbeanstalk-us-east-1-212901747626
+  EB_URL: realestateapp-dev.eba-8bt23krb.us-east-1.elasticbeanstalk.com
 
 jobs:
   test:
@@ -95,14 +96,22 @@ jobs:
       - name: Verify health
         # `wait environment-updated` only waits for Status=Ready — it returns success even if the
         # new version deployed but crashed (Health=Red/Yellow), so that alone can't be trusted to
-        # fail the job on a bad deploy.
+        # fail the job on a bad deploy. EB's own Health metric isn't enough either: confirmed
+        # 2026-12-15, a crash-looping instance (a migration conflicting with a table already in the
+        # DB, left over from a manual, out-of-band change) still read back "Green" immediately after
+        # `wait environment-updated` returned — the enhanced-health aggregation hadn't sampled enough
+        # failed requests yet to flip it, and by the time it did, this check had already passed. Poll
+        # the app's own /health endpoint directly instead, with retries over a couple of minutes —
+        # that's a real request to the new process, not a metric with its own lag.
         run: |
-          HEALTH=$(aws elasticbeanstalk describe-environments \
-            --environment-names "$EB_ENV_NAME" \
-            --query 'Environments[0].Health' \
-            --output text)
-          echo "Environment health: $HEALTH"
-          if [ "$HEALTH" != "Green" ]; then
-            echo "::error::realestateapp-dev health is $HEALTH after deploy, not Green"
-            exit 1
-          fi
+          for i in $(seq 1 12); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://$EB_URL/health" || echo "000")
+            echo "Attempt $i: /health returned $CODE"
+            if [ "$CODE" = "200" ]; then
+              echo "Backend is responding."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::realestateapp-dev never returned 200 from /health after deploy"
+          exit 1
