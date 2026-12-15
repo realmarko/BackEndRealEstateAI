@@ -61,7 +61,7 @@ jobs:
         # doesn't need the hand-rolled Node.js ZIP writer that Windows/PowerShell needed locally.
         run: cd publish && zip -r ../app.zip . -x '*.pdb'
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v5
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
