@@ -177,6 +177,14 @@ public class Listing
     // Access / lot geometry
     public bool? HasVehicleAccess { get; set; }
     public bool? HasPavedStreet { get; set; }
+    // Optional, separate from Latitude/Longitude above: where the lot actually meets the street
+    // (its vehicle entrance/cochera), not wherever the main pin happened to land when the listing
+    // was created. Null falls back to Latitude/Longitude everywhere that needs an origin point —
+    // see ViabilityAnalysisService's own comment on why this matters specifically for the Google
+    // Routes connectivity check (a pin dropped mid-lot or on the building can measure a
+    // meaningfully different, sometimes shorter/easier, route than the real street-facing exit).
+    public double? AccessPointLatitude { get; set; }
+    public double? AccessPointLongitude { get; set; }
     public bool? HasNearbyUTurn { get; set; }
     public bool? IsCornerLot { get; set; }
     public int? StreetFrontageCount { get; set; }

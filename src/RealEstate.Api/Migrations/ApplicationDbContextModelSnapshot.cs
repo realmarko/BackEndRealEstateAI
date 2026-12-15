@@ -2186,6 +2186,14 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("accepts_infonavit_fovissste");
 
+                    b.Property<double?>("AccessPointLatitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("access_point_latitude");
+
+                    b.Property<double?>("AccessPointLongitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("access_point_longitude");
+
                     b.Property<int>("AreaSqFt")
                         .HasColumnType("integer")
                         .HasColumnName("area_sq_ft");

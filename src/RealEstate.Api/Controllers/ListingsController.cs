@@ -655,6 +655,8 @@ public class ListingsController : ControllerBase
             HasTelecomService = dto.HasTelecomService,
             HasVehicleAccess = dto.HasVehicleAccess,
             HasPavedStreet = dto.HasPavedStreet,
+            AccessPointLatitude = dto.AccessPointLatitude,
+            AccessPointLongitude = dto.AccessPointLongitude,
             HasNearbyUTurn = dto.HasNearbyUTurn,
             IsCornerLot = dto.IsCornerLot,
             StreetFrontageCount = dto.StreetFrontageCount,
@@ -905,7 +907,9 @@ public class ListingsController : ControllerBase
         StreetFrontageCount: listing.StreetFrontageCount,
         MaxHeightMeters: (double?)listing.MaxHeightMeters,
         ParkingSpaces: listing.ParkingSpaces,
-        LotShape: listing.LotShape);
+        LotShape: listing.LotShape,
+        AccessPointLatitude: listing.AccessPointLatitude,
+        AccessPointLongitude: listing.AccessPointLongitude);
 
     // One-time (or rerun-as-needed) backfill for listings published before this feature shipped —
     // RecomputeViabilityMatchesAsync only ever runs from Create/Update, so anything already live
@@ -1402,6 +1406,8 @@ public class ListingsController : ControllerBase
             HasTelecomService = dto.HasTelecomService,
             HasVehicleAccess = dto.HasVehicleAccess,
             HasPavedStreet = dto.HasPavedStreet,
+            AccessPointLatitude = dto.AccessPointLatitude,
+            AccessPointLongitude = dto.AccessPointLongitude,
             HasNearbyUTurn = dto.HasNearbyUTurn,
             IsCornerLot = dto.IsCornerLot,
             StreetFrontageCount = dto.StreetFrontageCount,
@@ -1610,6 +1616,8 @@ public class ListingsController : ControllerBase
         listing.HasTelecomService = dto.HasTelecomService;
         listing.HasVehicleAccess = dto.HasVehicleAccess;
         listing.HasPavedStreet = dto.HasPavedStreet;
+        listing.AccessPointLatitude = dto.AccessPointLatitude;
+        listing.AccessPointLongitude = dto.AccessPointLongitude;
         listing.HasNearbyUTurn = dto.HasNearbyUTurn;
         listing.IsCornerLot = dto.IsCornerLot;
         listing.StreetFrontageCount = dto.StreetFrontageCount;

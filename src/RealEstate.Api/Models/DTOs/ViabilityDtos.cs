@@ -276,4 +276,20 @@ public class ViabilityAnalysisDto
     // flag for either since there's no external call to fail, just a local lookup.
     public NearbyWaterFeatureDto? NearestWaterFeature { get; set; }
     public NearbyRailwayDto? NearestRailway { get; set; }
+    // Real drivable distance/duration to the best-reachable nearby major road (see NearbyRoads)
+    // via Google Routes API — see ViabilityAnalysisService's own comment on RouteConnectivity for
+    // why this is informational only for now (Phase 1, 2026-12-15), not yet scored. Null is either
+    // no nearby road to measure against or the lookup failed — RouteConnectivityDataUnavailable
+    // tells those apart, same pattern as RoadsDataUnavailable/TrafficDataUnavailable above.
+    public RouteConnectivityDto? RouteConnectivity { get; set; }
+    public bool RouteConnectivityDataUnavailable { get; set; }
+}
+
+public class RouteConnectivityDto
+{
+    public string? RoadName { get; set; }
+    public int DistanceMeters { get; set; }
+    public int DurationSeconds { get; set; }
+    public int StraightLineMeters { get; set; }
+    public double DetourRatio { get; set; }
 }

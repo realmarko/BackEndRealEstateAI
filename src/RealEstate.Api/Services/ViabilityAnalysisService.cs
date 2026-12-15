@@ -38,7 +38,14 @@ public record ViabilityLotContext(
     // field on Listing). Used against BusinessTypeCriteria.MinBuildingHeightMeters.
     double? MaxHeightMeters,
     int? ParkingSpaces,
-    LotShapeType? LotShape);
+    LotShapeType? LotShape,
+    // Where the lot actually meets the street (its vehicle entrance), when captured separately
+    // from the point this analysis is centered on — see Listing.AccessPointLatitude's own
+    // comment. Null falls back to the analysis's own lat/lng, same as every other optional field
+    // here; only the route-connectivity check below reads this (population/competition/etc. all
+    // stay centered on the listing's main point).
+    double? AccessPointLatitude = null,
+    double? AccessPointLongitude = null);
 
 public interface IViabilityAnalysisService
 {
@@ -235,6 +242,40 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             }
         }
 
+        // Real drivable distance to the best-reachable nearby major road (up to MaxNearbyRoads
+        // candidates, not just the geometrically nearest one — see
+        // IGoogleTrafficService.GetBestRouteConnectivityAsync's own comment on why a river/closed
+        // street can make the nearest candidate the worst real exit). Phase 1 (2026-12-15):
+        // informational only — DetourRatio misfires on short straight-line distances (a normal
+        // city-block turnaround already reads as 2-3x on a lot just ~150 m from the avenue), so
+        // this is measured and shown but not yet turned into a score cap until real listings
+        // (the río-adjacent one that prompted this included) calibrate what ratio, combined with
+        // an absolute excess distance/time, actually signals a physical barrier rather than
+        // ordinary city routing. See RequiresPavedStreetAccess's own comment for the related,
+        // already-scored hard-street-surface rule this is meant to eventually sit alongside.
+        RouteConnectivity? routeConnectivity = null;
+        var routeConnectivityDataUnavailable = false;
+        if (nearbyRoads.Count > 0)
+        {
+            try
+            {
+                // AccessPointLatitude/Longitude when captured (the lot's real vehicle entrance,
+                // not necessarily where the main pin landed) — see Listing.AccessPointLatitude's
+                // own comment. Candidates themselves (nearbyRoads, above) stay searched from the
+                // main point: the access point is expected to sit within that same ~1500 m radius.
+                var connectivityOriginLat = lot.AccessPointLatitude ?? lat;
+                var connectivityOriginLng = lot.AccessPointLongitude ?? lng;
+                routeConnectivity = await _googleTrafficService.GetBestRouteConnectivityAsync(connectivityOriginLat, connectivityOriginLng, nearbyRoads, cancellationToken);
+                routeConnectivityDataUnavailable = routeConnectivity is null;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                _logger.LogWarning(ex, "Google route-connectivity lookup failed at {Lat},{Lng}", lat, lng);
+                routeConnectivityDataUnavailable = true;
+                await LogDataSourceFailureAsync("ViabilityAnalysis.RouteConnectivity", ex);
+            }
+        }
+
         var result = new ViabilityAnalysisDto
         {
             Lat = lat,
@@ -282,7 +323,16 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 Name = railway.Name,
                 Fclass = railway.Fclass,
                 DistanceMeters = (int)Math.Round(railway.DistanceMeters)
-            } : null
+            } : null,
+            RouteConnectivity = routeConnectivity is { } connectivity ? new RouteConnectivityDto
+            {
+                RoadName = connectivity.RoadName,
+                DistanceMeters = connectivity.DistanceMeters,
+                DurationSeconds = connectivity.DurationSeconds,
+                StraightLineMeters = connectivity.StraightLineMeters,
+                DetourRatio = connectivity.DetourRatio
+            } : null,
+            RouteConnectivityDataUnavailable = routeConnectivityDataUnavailable
         };
 
         foreach (var criterion in criteria)
