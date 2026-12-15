@@ -45,6 +45,7 @@ public class LeadDto
     public string? Regimen { get; set; }
     public bool? LibreGravamen { get; set; }
     public bool? UsoSueloCompatible { get; set; }
+    public bool? CallePavimentada { get; set; }
 
     // Null until an admin resolves a pasted Google Maps link via PUT /{id}/location — see Lead's
     // own comment. Required for the "qué hay cerca" POI-proximity report (GET /{id}/poi-proximity).
@@ -77,4 +78,5 @@ public class LeadUpdateDto
     public LandTenureType? Regimen { get; set; }
     public bool? LibreGravamen { get; set; }
     public bool? UsoSueloCompatible { get; set; }
+    public bool? CallePavimentada { get; set; }
 }

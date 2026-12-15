@@ -621,7 +621,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
                             PrefersPrimaryRoadAccess = false,
-                            RequiresPavedStreetAccess = false
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -1264,6 +1264,16 @@ namespace RealEstate.Api.Migrations
                             ModeloAdquisicion = "mixto",
                             Nombre = "Tiendas Neto",
                             Slug = "neto"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000004"),
+                            Activa = true,
+                            Categoria = "logistica",
+                            CreadoEn = new DateTime(2026, 11, 30, 0, 0, 0, 0, DateTimeKind.Utc),
+                            ModeloAdquisicion = "mixto",
+                            Nombre = "3B CEDIS",
+                            Slug = "3b-cedis"
                         });
                 });
 
@@ -1470,6 +1480,16 @@ namespace RealEstate.Api.Migrations
                         },
                         new
                         {
+                            Id = new Guid("00000000-0000-0000-0003-000000000019"),
+                            Codigo = "calle_pavimentada",
+                            EtiquetaUsuario = "Calle pavimentada",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000002"),
+                            Peso = 1m
+                        },
+                        new
+                        {
                             Id = new Guid("00000000-0000-0000-0003-000000000014"),
                             Codigo = "superficie_m2",
                             EtiquetaUsuario = "Superficie entre 220 y 350 m²",
@@ -1520,6 +1540,69 @@ namespace RealEstate.Api.Migrations
                             Excluyente = true,
                             Operador = 6,
                             PerfilId = new Guid("00000000-0000-0000-0002-000000000003"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000020"),
+                            Codigo = "superficie_m2",
+                            EtiquetaUsuario = "Superficie mínima 15,000 m²",
+                            Excluyente = true,
+                            Operador = 0,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000004"),
+                            Peso = 1m,
+                            ValorMin = 15000m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000021"),
+                            Codigo = "vialidades_principales",
+                            EtiquetaUsuario = "Acceso a vialidad principal o carretera (deseable)",
+                            Excluyente = false,
+                            Operador = 0,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000004"),
+                            Peso = 2m,
+                            ValorMin = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000022"),
+                            Codigo = "regimen_propiedad",
+                            EtiquetaUsuario = "Régimen privado",
+                            Excluyente = true,
+                            Operador = 5,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000004"),
+                            Peso = 1m,
+                            ValorTexto = "Privado"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000023"),
+                            Codigo = "libre_gravamen",
+                            EtiquetaUsuario = "Libre de gravamen",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000004"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000024"),
+                            Codigo = "uso_suelo_compatible",
+                            EtiquetaUsuario = "Uso de suelo compatible",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000004"),
+                            Peso = 1m
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0003-000000000025"),
+                            Codigo = "calle_pavimentada",
+                            EtiquetaUsuario = "Calle pavimentada",
+                            Excluyente = true,
+                            Operador = 6,
+                            PerfilId = new Guid("00000000-0000-0000-0002-000000000004"),
                             Peso = 1m
                         });
                 });
@@ -1598,6 +1681,16 @@ namespace RealEstate.Api.Migrations
                             Comentarios = "Referencia pública (estudio-mercado-y-plan-de-accion-terrenos-cadenas.md); sin contacto directo con expansión Neto todavía.",
                             FuenteTipo = 2,
                             VerificadoEn = new DateOnly(2026, 11, 27),
+                            Version = 1,
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000004"),
+                            CadenaId = new Guid("00000000-0000-0000-0001-000000000004"),
+                            Comentarios = "Requisitos aportados por el usuario en chat (2026-12-15), sin fuente pública citada ni contacto con expansión 3B todavía — ver CadenaCriterio.Explicacion de cada fila para lo que SÍ y NO se evalúa.",
+                            FuenteTipo = 3,
+                            VerificadoEn = new DateOnly(2026, 12, 15),
                             Version = 1,
                             Vigente = true
                         });
@@ -2077,6 +2170,10 @@ namespace RealEstate.Api.Migrations
                     b.Property<decimal?>("AskingPrice")
                         .HasColumnType("numeric")
                         .HasColumnName("asking_price");
+
+                    b.Property<bool?>("CallePavimentada")
+                        .HasColumnType("boolean")
+                        .HasColumnName("calle_pavimentada");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")

@@ -135,6 +135,7 @@ public class EvaluacionCadenasService : IEvaluacionCadenasService
         "es_esquina" => EvaluarBool(lead.EsEsquina, criterio),
         "libre_gravamen" => EvaluarBool(lead.LibreGravamen, criterio),
         "uso_suelo_compatible" => EvaluarBool(lead.UsoSueloCompatible, criterio),
+        "calle_pavimentada" => EvaluarBool(lead.CallePavimentada, criterio),
         "regimen_propiedad" => EvaluarTexto(lead.Regimen?.ToString(), criterio),
         _ => (EstadoCriterio.FaltaDato, null)
     };

@@ -163,6 +163,7 @@ public class LeadsController : ControllerBase
                 Regimen = l.Regimen == null ? null : l.Regimen.Value.ToString(),
                 LibreGravamen = l.LibreGravamen,
                 UsoSueloCompatible = l.UsoSueloCompatible,
+                CallePavimentada = l.CallePavimentada,
                 Latitude = l.Latitude,
                 Longitude = l.Longitude
             })
@@ -195,6 +196,7 @@ public class LeadsController : ControllerBase
         lead.Regimen = dto.Regimen;
         lead.LibreGravamen = dto.LibreGravamen;
         lead.UsoSueloCompatible = dto.UsoSueloCompatible;
+        lead.CallePavimentada = dto.CallePavimentada;
         lead.UpdatedAt = DateTime.UtcNow;
 
         await _db.SaveChangesAsync();
@@ -287,6 +289,7 @@ public class LeadsController : ControllerBase
         Regimen = lead.Regimen?.ToString(),
         LibreGravamen = lead.LibreGravamen,
         UsoSueloCompatible = lead.UsoSueloCompatible,
+        CallePavimentada = lead.CallePavimentada,
         Latitude = lead.Latitude,
         Longitude = lead.Longitude
     };

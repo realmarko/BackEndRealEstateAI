@@ -56,6 +56,7 @@ public class Lead
     public LandTenureType? Regimen { get; set; }
     public bool? LibreGravamen { get; set; }
     public bool? UsoSueloCompatible { get; set; }
+    public bool? CallePavimentada { get; set; }
 
     // Set by the admin pasting a Google Maps link into the ficha panel (LeadsController.SetLocation,
     // resolved via IGoogleMapsLinkResolverService — same resolver ListingDraftParsingService already

@@ -153,7 +153,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
                 new BusinessTypeCriteria { Id = 4, Key = "gym", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Gimnasio", DenueSearchTerm = "gimnasio", GooglePlacesType = "gym", MinFrontageMeters = 15, MinLotSizeSqm = 500, PrefersPrimaryRoadAccess = false, PopulationRadiusKm = 2, MinPopulationInRadius = 15000, CompetitorExclusionRadiusMeters = 800, AcceptableLandUseCategories = "Urbano,Comercial", AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica", HuffDistanceDecayExponentOverride = 1.2, Notes = "Estimación." },
                 new BusinessTypeCriteria { Id = 5, Key = "restaurant", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Restaurante", DenueSearchTerm = "restaurante", GooglePlacesType = "restaurant", MinFrontageMeters = 12, MinLotSizeSqm = 350, MaxLotSizeSqm = 2000, PrefersCornerLot = true, PrefersPrimaryRoadAccess = true, PopulationRadiusKm = 1.5, AcceptableLandUseCategories = "Urbano,Comercial", AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica", HuffDistanceDecayExponentOverride = 1.6, Notes = "Estimación." },
                 new BusinessTypeCriteria { Id = 6, Key = "supermarket", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Supermercado", DenueSearchTerm = "supermercado", GooglePlacesType = "supermarket", MinFrontageMeters = 40, MinLotSizeSqm = 3000, PrefersPrimaryRoadAccess = true, PopulationRadiusKm = 3, MinPopulationInRadius = 25000, CompetitorExclusionRadiusMeters = 1500, AcceptableLandUseCategories = "Urbano,Comercial", HuffDistanceDecayExponentOverride = 1.3, Notes = "Estimación." },
-                new BusinessTypeCriteria { Id = 7, Key = "bank_branch", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Sucursal bancaria", DenueSearchTerm = "banco", GooglePlacesType = "bank", MinFrontageMeters = 10, MinLotSizeSqm = 250, MaxLotSizeSqm = 1000, PrefersCornerLot = true, PrefersPrimaryRoadAccess = false, PopulationRadiusKm = 1.5, AcceptableLandUseCategories = "Urbano,Comercial", AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica", Notes = "Estimación; en la práctica prioriza nivel socioeconómico medio-alto más que población total (nivel socioeconómico aún no se pondera en el score)." },
+                new BusinessTypeCriteria { Id = 7, Key = "bank_branch", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Sucursal bancaria", DenueSearchTerm = "banco", GooglePlacesType = "bank", MinFrontageMeters = 10, MinLotSizeSqm = 250, MaxLotSizeSqm = 1000, PrefersCornerLot = true, PrefersPrimaryRoadAccess = false, RequiresPavedStreetAccess = true, PopulationRadiusKm = 1.5, AcceptableLandUseCategories = "Urbano,Comercial", AnchorCategoryKeys = "mercado,escuela,iglesia,centroComercial,panaderia,carniceria,verduleria,tortilleria,estetica", Notes = "Estimación; en la práctica prioriza nivel socioeconómico medio-alto más que población total (nivel socioeconómico aún no se pondera en el score)." },
                 new BusinessTypeCriteria { Id = 8, Key = "private_school", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Escuela privada", DenueSearchTerm = "colegio", GooglePlacesType = "school", MinFrontageMeters = 20, MinLotSizeSqm = 1000, PrefersCornerLot = false, PrefersPrimaryRoadAccess = false, PrefersHighTraffic = false, PopulationRadiusKm = 2, AcceptableLandUseCategories = "Urbano,Comercial,Residencial", HuffDistanceDecayExponentOverride = 0.9, Notes = "Estimación; a diferencia de los demás tipos, evita vialidades primarias de alto tráfico por seguridad y ruido." },
                 new BusinessTypeCriteria { Id = 9, Key = "warehouse", DisplayName = "Bodega / nave industrial", DenueSearchTerm = "bodega", GooglePlacesType = null, MinFrontageMeters = 30, MinLotSizeSqm = 3000, PrefersPrimaryRoadAccess = true, AcceptableLandUseCategories = "Industrial,Urbano", Notes = "Estimación; prioriza acceso a vialidad primaria/carretera y uso de suelo industrial, no densidad poblacional." },
                 // Unlike the rows above (one storefront/branch), these two evaluate the land for a
@@ -663,13 +663,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             // — real public references as of the market-study doc's own research date (27/11/2026),
             // not yet confirmed with each chain's expansion department. Only the three chains with
             // a concrete, mostly-unconditional public minimum are seeded for this first cut
-            // (EvaluacionCadenasService below); 3B CEDIS, Bodega Aurrerá Express ("inferido", no
-            // real source) and the farmacia/pizzería "sin perfil" placeholders are deliberately
-            // left out rather than seeded with criteria this app can't actually stand behind yet.
+            // (EvaluacionCadenasService below); Bodega Aurrerá Express ("inferido", no real source)
+            // and the farmacia/pizzería "sin perfil" placeholders are deliberately left out rather
+            // than seeded with criteria this app can't actually stand behind yet. 3B CEDIS (below)
+            // was added later, directly from requirements the user supplied in chat (2026-12-15) —
+            // no published source to cite, hence FuenteTipo.Inferido on its own perfil.
             entity.HasData(
                 new Cadena { Id = CadenaIds.Oxxo, Slug = "oxxo", Nombre = "Oxxo", Categoria = "conveniencia", ModeloAdquisicion = "renta", Activa = true, CreadoEn = SeedDate },
                 new Cadena { Id = CadenaIds.TresB, Slug = "3b-tienda", Nombre = "Tiendas 3B", Categoria = "abarrotes", ModeloAdquisicion = "mixto", Activa = true, CreadoEn = SeedDate },
-                new Cadena { Id = CadenaIds.Neto, Slug = "neto", Nombre = "Tiendas Neto", Categoria = "abarrotes", ModeloAdquisicion = "mixto", Activa = true, CreadoEn = SeedDate }
+                new Cadena { Id = CadenaIds.Neto, Slug = "neto", Nombre = "Tiendas Neto", Categoria = "abarrotes", ModeloAdquisicion = "mixto", Activa = true, CreadoEn = SeedDate },
+                // ModeloAdquisicion "mixto" is a guess (same as Tiendas 3B's own row) — the
+                // requirements the user pasted say nothing about rent-vs-buy for this format.
+                new Cadena { Id = CadenaIds.Cedis, Slug = "3b-cedis", Nombre = "3B CEDIS", Categoria = "logistica", ModeloAdquisicion = "mixto", Activa = true, CreadoEn = SeedDate }
             );
         });
 
@@ -687,7 +692,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             entity.HasData(
                 new CadenaPerfil { Id = CadenaIds.OxxoPerfil, CadenaId = CadenaIds.Oxxo, Version = 1, Vigente = true, VerificadoEn = SeedVerifiedOn, FuenteTipo = FuenteTipo.Prensa, Comentarios = "Referencia pública (estudio-mercado-y-plan-de-accion-terrenos-cadenas.md); sin contacto directo con expansión Oxxo todavía." },
                 new CadenaPerfil { Id = CadenaIds.TresBPerfil, CadenaId = CadenaIds.TresB, Version = 1, Vigente = true, VerificadoEn = SeedVerifiedOn, FuenteTipo = FuenteTipo.Oficial, Comentarios = "Página oficial de 3B (captura 2026-11-27); la superficie de terreno (vs. local/bodega ya construidos) está pendiente de confirmar con expansión — ver el criterio superficie_m2." },
-                new CadenaPerfil { Id = CadenaIds.NetoPerfil, CadenaId = CadenaIds.Neto, Version = 1, Vigente = true, VerificadoEn = SeedVerifiedOn, FuenteTipo = FuenteTipo.Prensa, Comentarios = "Referencia pública (estudio-mercado-y-plan-de-accion-terrenos-cadenas.md); sin contacto directo con expansión Neto todavía." }
+                new CadenaPerfil { Id = CadenaIds.NetoPerfil, CadenaId = CadenaIds.Neto, Version = 1, Vigente = true, VerificadoEn = SeedVerifiedOn, FuenteTipo = FuenteTipo.Prensa, Comentarios = "Referencia pública (estudio-mercado-y-plan-de-accion-terrenos-cadenas.md); sin contacto directo con expansión Neto todavía." },
+                new CadenaPerfil { Id = CadenaIds.CedisPerfil, CadenaId = CadenaIds.Cedis, Version = 1, Vigente = true, VerificadoEn = new DateOnly(2026, 12, 15), FuenteTipo = FuenteTipo.Inferido, Comentarios = "Requisitos aportados por el usuario en chat (2026-12-15), sin fuente pública citada ni contacto con expansión 3B todavía — ver CadenaCriterio.Explicacion de cada fila para lo que SÍ y NO se evalúa." }
             );
         });
 
@@ -722,13 +728,39 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
                 new CadenaCriterio { Id = CadenaIds.Criterio(11), PerfilId = CadenaIds.TresBPerfil, Codigo = "regimen_propiedad", Operador = CriterioOperador.In, ValorTexto = "Privado", Excluyente = true, Peso = 1, EtiquetaUsuario = "Régimen privado" },
                 new CadenaCriterio { Id = CadenaIds.Criterio(12), PerfilId = CadenaIds.TresBPerfil, Codigo = "libre_gravamen", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Libre de gravamen" },
                 new CadenaCriterio { Id = CadenaIds.Criterio(13), PerfilId = CadenaIds.TresBPerfil, Codigo = "uso_suelo_compatible", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Uso de suelo compatible" },
+                // Mismo criterio duro que ya aplica a los giros de alto tráfico/reparto pesado en
+                // el motor de viabilidad general (BusinessTypeCriteria.RequiresPavedStreetAccess) —
+                // una tienda 3B recibe camiones de reparto igual que un OXXO/farmacia/gasolinera.
+                // FaltaDato hasta que un admin lo capture en la ficha (ver Lead.CallePavimentada).
+                new CadenaCriterio { Id = CadenaIds.Criterio(19), PerfilId = CadenaIds.TresBPerfil, Codigo = "calle_pavimentada", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Calle pavimentada" },
 
                 // Neto
                 new CadenaCriterio { Id = CadenaIds.Criterio(14), PerfilId = CadenaIds.NetoPerfil, Codigo = "superficie_m2", Operador = CriterioOperador.Between, ValorMin = 220, ValorMax = 350, Excluyente = true, Peso = 1, EtiquetaUsuario = "Superficie entre 220 y 350 m²" },
                 new CadenaCriterio { Id = CadenaIds.Criterio(15), PerfilId = CadenaIds.NetoPerfil, Codigo = "frente_m", Operador = CriterioOperador.Gte, ValorMin = 10, Excluyente = true, Peso = 1, EtiquetaUsuario = "Frente mínimo 10 m" },
                 new CadenaCriterio { Id = CadenaIds.Criterio(16), PerfilId = CadenaIds.NetoPerfil, Codigo = "regimen_propiedad", Operador = CriterioOperador.In, ValorTexto = "Privado", Excluyente = true, Peso = 1, EtiquetaUsuario = "Régimen privado" },
                 new CadenaCriterio { Id = CadenaIds.Criterio(17), PerfilId = CadenaIds.NetoPerfil, Codigo = "libre_gravamen", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Libre de gravamen" },
-                new CadenaCriterio { Id = CadenaIds.Criterio(18), PerfilId = CadenaIds.NetoPerfil, Codigo = "uso_suelo_compatible", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Uso de suelo compatible" }
+                new CadenaCriterio { Id = CadenaIds.Criterio(18), PerfilId = CadenaIds.NetoPerfil, Codigo = "uso_suelo_compatible", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Uso de suelo compatible" },
+
+                // 3B CEDIS — requisitos tal cual los dio el usuario en chat (2026-12-15):
+                // Ubicación zona industrial / Uso de suelo comercial / superficie mínima 15,000 m²
+                // (local o bodega) / altura mínima 9 m / forma regular / 50 cajones de
+                // estacionamiento / 21 andenes de carga y descarga / alta densidad poblacional.
+                // "Ubicación: Zona Industrial" y "Uso de Suelo: Comercial" se funden en el mismo
+                // booleano genérico uso_suelo_compatible que ya usan las demás cadenas (el admin
+                // decide manualmente si el uso de suelo del predio aplica) — no hay un campo propio
+                // de tipo de zonificación en Lead. "Entorno: accesos a vialidades principales,
+                // carreteras" sí mapea a vialidades_principales, igual que en el perfil de Oxxo.
+                // Altura/forma regular/cajones de estacionamiento/andenes de carga-descarga/
+                // densidad poblacional generadora quedan FUERA por la misma razón que 3B (tienda)
+                // ya documenta arriba: este evaluador no tiene todavía un Codigo que los capture
+                // (Lead no registra altura de construcción, forma del predio, cajones ni andenes;
+                // la densidad poblacional se calcula por radio en Listing, no existe para Lead).
+                new CadenaCriterio { Id = CadenaIds.Criterio(20), PerfilId = CadenaIds.CedisPerfil, Codigo = "superficie_m2", Operador = CriterioOperador.Gte, ValorMin = 15000, Excluyente = true, Peso = 1, EtiquetaUsuario = "Superficie mínima 15,000 m²" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(21), PerfilId = CadenaIds.CedisPerfil, Codigo = "vialidades_principales", Operador = CriterioOperador.Gte, ValorMin = 1, Excluyente = false, Peso = 2, EtiquetaUsuario = "Acceso a vialidad principal o carretera (deseable)" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(22), PerfilId = CadenaIds.CedisPerfil, Codigo = "regimen_propiedad", Operador = CriterioOperador.In, ValorTexto = "Privado", Excluyente = true, Peso = 1, EtiquetaUsuario = "Régimen privado" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(23), PerfilId = CadenaIds.CedisPerfil, Codigo = "libre_gravamen", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Libre de gravamen" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(24), PerfilId = CadenaIds.CedisPerfil, Codigo = "uso_suelo_compatible", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Uso de suelo compatible" },
+                new CadenaCriterio { Id = CadenaIds.Criterio(25), PerfilId = CadenaIds.CedisPerfil, Codigo = "calle_pavimentada", Operador = CriterioOperador.BoolTrue, Excluyente = true, Peso = 1, EtiquetaUsuario = "Calle pavimentada" }
             );
         });
     }
@@ -741,10 +773,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
         public static readonly Guid Oxxo = Guid.Parse("00000000-0000-0000-0001-000000000001");
         public static readonly Guid TresB = Guid.Parse("00000000-0000-0000-0001-000000000002");
         public static readonly Guid Neto = Guid.Parse("00000000-0000-0000-0001-000000000003");
+        public static readonly Guid Cedis = Guid.Parse("00000000-0000-0000-0001-000000000004");
 
         public static readonly Guid OxxoPerfil = Guid.Parse("00000000-0000-0000-0002-000000000001");
         public static readonly Guid TresBPerfil = Guid.Parse("00000000-0000-0000-0002-000000000002");
         public static readonly Guid NetoPerfil = Guid.Parse("00000000-0000-0000-0002-000000000003");
+        public static readonly Guid CedisPerfil = Guid.Parse("00000000-0000-0000-0002-000000000004");
 
         public static Guid Criterio(int n) => Guid.Parse($"00000000-0000-0000-0003-{n:D12}");
     }
