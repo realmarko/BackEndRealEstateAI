@@ -15,6 +15,15 @@ public class NearbySchoolDto
     public double DistanceKm { get; set; }
 }
 
+// One marker for the map's POI checklist layer (schools/pharmacies/OXXO/etc.) — see
+// GeomarketingController.PoiCategory.
+public class PoiPlaceDto
+{
+    public string Name { get; set; } = string.Empty;
+    public double Lat { get; set; }
+    public double Lng { get; set; }
+}
+
 public class MunicipalityListItemDto
 {
     public string Cvegeo { get; set; } = string.Empty;

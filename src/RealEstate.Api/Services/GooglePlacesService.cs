@@ -26,11 +26,21 @@ public interface IGooglePlacesService
     // widening DenueEstablishment itself, which exists specifically to interoperate with DENUE's own
     // shape and would be misleading with Rating always null for every DENUE-sourced result.
     Task<List<NearbyPlace>> SearchNearbyWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default);
+
+    // For a category that Google already classifies by its own Places "type" (school, pharmacy,
+    // hospital, shopping_mall, park, bank, gas_station, transit_station, convenience_store, gym) —
+    // see GeomarketingController.PoiCategoryTypes/PlacesCount. Unlike SearchNearbyAsync's Text
+    // Search, this returns every place of that type regardless of its name, matching what the old
+    // client-side google.maps.places.PlacesService.nearbySearch({ type }) call (no keyword) used to
+    // return — a Text Search on a generic word like "escuela" would miss a place named
+    // "Colegio Americano" even though it's a type=school result.
+    Task<List<DenueEstablishment>> SearchNearbyByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default);
 }
 
 public class GooglePlacesService : IGooglePlacesService
 {
     private const string Url = "https://places.googleapis.com/v1/places:searchText";
+    private const string NearbyUrl = "https://places.googleapis.com/v1/places:searchNearby";
 
     // Same reasoning as DenueService's own cache — a chain's nearby locations don't change
     // minute-to-minute, and this call is billed per request. Backed by IPersistentCacheService (not
@@ -65,6 +75,14 @@ public class GooglePlacesService : IGooglePlacesService
         // would collide on the same key despite the two returning different shapes/fields.
         var cacheKey = $"places-details:{query.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
         return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchWithDetailsAsync(query, lat, lng, radiusMeters, cancellationToken), cancellationToken);
+    }
+
+    public Task<List<DenueEstablishment>> SearchNearbyByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
+    {
+        // Own namespace ("places-type:") — a type-only lookup and a text query can legitimately
+        // share the same coordinates/radius while meaning something different.
+        var cacheKey = $"places-type:{placeType}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
+        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchByTypeAsync(placeType, lat, lng, radiusMeters, cancellationToken), cancellationToken);
     }
 
     private async Task<List<DenueEstablishment>> FetchAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
@@ -189,6 +207,60 @@ public class GooglePlacesService : IGooglePlacesService
                 : null;
 
             results.Add(new NearbyPlace(name, address, rating, placeLat, placeLng));
+        }
+        return results;
+    }
+
+    private async Task<List<DenueEstablishment>> FetchByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    {
+        var body = new
+        {
+            includedTypes = new[] { placeType },
+            locationRestriction = new
+            {
+                circle = new
+                {
+                    center = new { latitude = lat, longitude = lng },
+                    radius = (double)radiusMeters
+                }
+            }
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, NearbyUrl)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("X-Goog-Api-Key", _options.PlacesApiKey);
+        request.Headers.Add("X-Goog-FieldMask", "places.displayName,places.location");
+
+        using var response = await _http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+        if (!document.RootElement.TryGetProperty("places", out var places))
+        {
+            return new List<DenueEstablishment>();
+        }
+
+        var results = new List<DenueEstablishment>(places.GetArrayLength());
+        foreach (var place in places.EnumerateArray())
+        {
+            if (!place.TryGetProperty("displayName", out var displayNameEl) || !displayNameEl.TryGetProperty("text", out var textEl))
+                continue;
+            var name = textEl.GetString();
+            if (string.IsNullOrWhiteSpace(name)) continue;
+
+            if (!place.TryGetProperty("location", out var locationEl)
+                || !locationEl.TryGetProperty("latitude", out var latEl)
+                || !locationEl.TryGetProperty("longitude", out var lngEl))
+                continue;
+
+            // locationRestriction (unlike searchText's locationBias) is a hard filter already
+            // enforced server-side by Google — no need for FetchAsync's own prefilter-then-exact-
+            // distance re-check here.
+            results.Add(new DenueEstablishment(name, null, null, latEl.GetDouble(), lngEl.GetDouble()));
         }
         return results;
     }

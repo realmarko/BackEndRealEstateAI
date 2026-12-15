@@ -33,6 +33,59 @@ public class GeomarketingController : ControllerBase
     // for anyone who finds the URL, not just the map feature this exists for.
     private static readonly HashSet<string> AllowedSearchTerms = new(StringComparer.OrdinalIgnoreCase) { "farmacia", "gimnasio", "oxxo", "gasolinera" };
 
+    // Must stay in sync with the frontend's POI_CATEGORIES (map-view.component.ts) — same
+    // "never forward caller-supplied text to a paid API" reasoning as AllowedSearchTerms above.
+    // Categories here map to Google's own Places "type" (GooglePlacesService.SearchNearbyByTypeAsync,
+    // a type-restricted Nearby Search) rather than a Text Search query string, because a Text
+    // Search only matches a place whose name/description literally contains the given text — most
+    // real "Colegio..."/"Instituto..." schools, or malls not literally named "Plaza...", would
+    // otherwise disappear from the layer even though Google already classifies them under that
+    // type. These are exactly the categories the old client-side call used with a placeType and no
+    // keyword.
+    private static readonly Dictionary<string, string> PoiCategoryTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["schools"] = "school",
+        ["pharmacies"] = "pharmacy",
+        ["gyms"] = "gym",
+        ["hospitals"] = "hospital",
+        ["malls"] = "shopping_mall",
+        ["parks"] = "park",
+        ["banks"] = "bank",
+        ["gasStations"] = "gas_station",
+        ["transitStops"] = "transit_station"
+    };
+
+    // Categories that need to single out one brand/keyword among a broader type (OXXO among
+    // convenience stores, Chedraui among supermarkets, "guardería" among schools) — a type-only
+    // Nearby Search can't filter by name, so these stay on Text Search
+    // (GooglePlacesService.SearchNearbyAsync), same as before.
+    private static readonly Dictionary<string, string> PoiCategoryQueries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["daycare"] = "guardería",
+        ["sportsCenters"] = "centro deportivo",
+        ["oxxo"] = "OXXO",
+        ["walmart"] = "Walmart",
+        ["chedraui"] = "Chedraui",
+        ["chedrauiSelecto"] = "Chedraui Selecto",
+        ["aurrera"] = "Bodega Aurrera",
+        ["aurreraExpress"] = "Aurrera Express",
+        ["superChe"] = "Super Che",
+        ["tiendas3b"] = "Tiendas 3B"
+    };
+
+    // Must stay in sync with the frontend's OPPORTUNITY_CATEGORIES (map-view.component.ts) — the
+    // old client-side call for the opportunity-radius tool used type-only Nearby Search (no
+    // keyword) for all four, same reasoning as PoiCategoryTypes above: this counts every place of
+    // that type, e.g. every convenience store for "oxxo" (matching what the opportunity tool has
+    // always measured — general saturation of the business category, not strictly the OXXO brand).
+    private static readonly Dictionary<string, string> PlacesCountTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["farmacia"] = "pharmacy",
+        ["gimnasio"] = "gym",
+        ["oxxo"] = "convenience_store",
+        ["gasolinera"] = "gas_station"
+    };
+
     private static readonly GeoJsonWriter GeoJsonWriter = new();
 
     // Static reference data (states never change at all; the municipality catalog only grows
@@ -152,6 +205,90 @@ public class GeomarketingController : ControllerBase
             // needs to be more than a 502 and a log line.
             _logger.LogError(ex, "DENUE lookup failed for {SearchTerm} at {Lat},{Lng}", searchTerm, lat, lng);
             return StatusCode(StatusCodes.Status502BadGateway, new { message = "Could not reach INEGI DENUE right now." });
+        }
+    }
+
+    // GET /api/geomarketing/places-count?searchTerm=oxxo&lat=19.04&lng=-98.20&radiusMeters=500
+    // Google Places count for the "opportunity analysis" tool's own fallback/companion source
+    // (map-view.component.ts's analyzeOpportunity calls this alongside business-density above,
+    // not only when DENUE fails) — proxied through our own backend instead of a client-side
+    // google.maps.places.PlacesService.nearbySearch call. Found 2026-12-13: that ran uncached, in
+    // every visitor's own browser, on every single radius-click, the same billed-API gap already
+    // fixed once for nearby-schools (2026-12-09) — GooglePlacesService.SearchNearbyAsync's own
+    // 30-day cache now covers this the same way.
+    [HttpGet("places-count")]
+    public async Task<ActionResult<BusinessDensityDto>> PlacesCount(
+        [FromQuery] string searchTerm,
+        [FromQuery] double lat,
+        [FromQuery] double lng,
+        [FromQuery] int radiusMeters,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm) || !PlacesCountTypes.TryGetValue(searchTerm, out var placeType))
+            return BadRequest(new { message = "searchTerm is not a supported business category." });
+
+        var latLngError = GeoValidation.ValidateLatLng(lat, lng);
+        if (latLngError is not null) return BadRequest(new { message = latLngError });
+
+        if (radiusMeters is <= 0 or > 5000)
+            return BadRequest(new { message = "radiusMeters must be between 1 and 5000." });
+
+        try
+        {
+            var results = await _placesService.SearchNearbyByTypeAsync(placeType, lat, lng, radiusMeters, cancellationToken);
+            return Ok(new BusinessDensityDto { Count = results.Count });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            _logger.LogError(ex, "Places count lookup failed for {SearchTerm} at {Lat},{Lng}", searchTerm, lat, lng);
+            return StatusCode(StatusCodes.Status502BadGateway, new { message = "Could not reach Google Places right now." });
+        }
+    }
+
+    // GET /api/geomarketing/poi-category?category=oxxo&lat=19.04&lng=-98.20&radiusMeters=3000
+    // Markers for one of the map's POI checklist categories (map-view.component.ts's
+    // togglePoiCategory) — proxied the same way as places-count above, replacing a client-side
+    // google.maps.places.PlacesService.nearbySearch call that ran uncached on every checkbox
+    // toggle. `radiusMeters` replaces the old viewport-rectangle bounds filter (Places' own
+    // circle/radius search can't take an arbitrary rectangle) — the caller derives a circle from
+    // its own current viewport, already clamped client-side to MaxPoiCategoryRadiusMeters.
+    [HttpGet("poi-category")]
+    public async Task<ActionResult<List<PoiPlaceDto>>> PoiCategory(
+        [FromQuery] string category,
+        [FromQuery] double lat,
+        [FromQuery] double lng,
+        [FromQuery] int radiusMeters,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(category))
+            return BadRequest(new { message = "category is not a supported POI layer." });
+
+        var latLngError = GeoValidation.ValidateLatLng(lat, lng);
+        if (latLngError is not null) return BadRequest(new { message = latLngError });
+
+        // 50000 is Google's own hard maximum for a circle radius on both searchText's
+        // locationBias and searchNearby's locationRestriction — a wider value would be rejected
+        // by Google itself before this cap ever mattered, not an arbitrary cost-control choice
+        // like business-density's own 5000 cap above.
+        if (radiusMeters is <= 0 or > 50000)
+            return BadRequest(new { message = "radiusMeters must be between 1 and 50000." });
+
+        try
+        {
+            List<DenueEstablishment> results;
+            if (PoiCategoryTypes.TryGetValue(category, out var placeType))
+                results = await _placesService.SearchNearbyByTypeAsync(placeType, lat, lng, radiusMeters, cancellationToken);
+            else if (PoiCategoryQueries.TryGetValue(category, out var query))
+                results = await _placesService.SearchNearbyAsync(query, lat, lng, radiusMeters, cancellationToken);
+            else
+                return BadRequest(new { message = "category is not a supported POI layer." });
+
+            return Ok(results.Select(r => new PoiPlaceDto { Name = r.Name, Lat = r.Lat, Lng = r.Lng }).ToList());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            _logger.LogError(ex, "POI category lookup failed for {Category} at {Lat},{Lng}", category, lat, lng);
+            return StatusCode(StatusCodes.Status502BadGateway, new { message = "Could not reach Google Places right now." });
         }
     }
 
