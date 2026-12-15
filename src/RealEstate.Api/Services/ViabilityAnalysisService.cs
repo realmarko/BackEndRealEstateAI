@@ -703,7 +703,15 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             });
         }
 
-        if (criterion.PrefersPrimaryRoadAccess)
+        // RequiresPavedStreetAccess must reach this branch even for a criterion that doesn't
+        // PrefersPrimaryRoadAccess (bank_branch: needs paved street for customers to drive in, but
+        // doesn't specifically need to sit on a busy avenue — see its own seed row's comment) —
+        // found 2026-12-15 on a live bank_branch listing scoring 100% on an admitted dirt street,
+        // because this whole block, hard-block included, was gated on PrefersPrimaryRoadAccess
+        // alone. The separate "Tipo de vialidad" check further below stays gated on
+        // PrefersPrimaryRoadAccess only — that one really is about preferring an avenida principal,
+        // which bank_branch's seed still doesn't claim.
+        if (criterion.PrefersPrimaryRoadAccess || criterion.RequiresPavedStreetAccess)
         {
             if (lot.HasPavedStreet is { } pavedStreet)
             {
