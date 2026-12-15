@@ -464,6 +464,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("prefers_primary_road_access");
 
+                    b.Property<bool>("RequiresPavedStreetAccess")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_paved_street_access");
+
                     b.Property<bool?>("RequiresRegularShape")
                         .HasColumnType("boolean")
                         .HasColumnName("requires_regular_shape");
@@ -494,7 +498,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Basado en reglamentación municipal típica en México (p.ej. Zapopan): 400 m²/20 m de frente en esquina, 800 m²/30 m fuera de esquina — aquí se usa el mínimo de esquina. Verificar siempre con el reglamento del municipio específico.",
                             PrefersCornerLot = true,
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -515,7 +520,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación: sin cifra oficial pública de cadenas; 250 m² coincide con una nota de prensa sobre Farmacias Guadalajara, el resto es inferencia de bienes raíces comercial.",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -536,7 +542,8 @@ namespace RealEstate.Api.Migrations
                             OwnBrandNames = "OXXO",
                             PrefersCornerLot = true,
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -555,7 +562,8 @@ namespace RealEstate.Api.Migrations
                             MinPopulationInRadius = 15000,
                             Notes = "Estimación.",
                             PopulationRadiusKm = 2.0,
-                            PrefersPrimaryRoadAccess = false
+                            PrefersPrimaryRoadAccess = false,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -574,7 +582,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación.",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -592,7 +601,8 @@ namespace RealEstate.Api.Migrations
                             MinPopulationInRadius = 25000,
                             Notes = "Estimación.",
                             PopulationRadiusKm = 3.0,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -610,7 +620,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; en la práctica prioriza nivel socioeconómico medio-alto más que población total (nivel socioeconómico aún no se pondera en el score).",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
-                            PrefersPrimaryRoadAccess = false
+                            PrefersPrimaryRoadAccess = false,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -628,7 +639,8 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 2.0,
                             PrefersCornerLot = false,
                             PrefersHighTraffic = false,
-                            PrefersPrimaryRoadAccess = false
+                            PrefersPrimaryRoadAccess = false,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -641,7 +653,8 @@ namespace RealEstate.Api.Migrations
                             MinFrontageMeters = 30.0,
                             MinLotSizeSqm = 3000.0,
                             Notes = "Estimación; prioriza acceso a vialidad primaria/carretera y uso de suelo industrial, no densidad poblacional.",
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -655,7 +668,8 @@ namespace RealEstate.Api.Migrations
                             MinLotSizeSqm = 5000.0,
                             Notes = "Estimación; sin cifra oficial por municipio — superficie/frente mínimos típicos para un fraccionamiento residencial de escala pequeña (lotificación horizontal, no un edificio). No evalúa densidad poblacional ni competencia directa, ya que un desarrollo genera su propia demanda en vez de depender de la existente.",
                             PrefersHighTraffic = false,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -675,7 +689,8 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersCornerLot = true,
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -690,7 +705,8 @@ namespace RealEstate.Api.Migrations
                             MinLotSizeSqm = 500.0,
                             Notes = "Estimación; depende fuertemente del CUS (coeficiente de utilización de suelo) registrado para el predio — sin ese dato no se puede estimar cuántos m² de construcción (y por tanto cuántas unidades) permite el terreno.",
                             PrefersHighTraffic = false,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -706,7 +722,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; prioriza accesibilidad vehicular y visibilidad desde vialidad primaria (clientes y empleados) por encima de densidad poblacional residencial cercana.",
                             PopulationRadiusKm = 2.0,
                             PrefersCornerLot = false,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -723,7 +740,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; no hay mínimo federal oficial de m² de terreno/frente (CONAVI clasifica \"interés social\" por precio/ingreso, no por dimensiones) — 50 m²/6 m de frente, ajustado por el usuario hacia el extremo compacto del rango observado (~67-120 m² es lo típico). Verificar contra el reglamento municipal. El radio de población aproxima la política de Perímetros de Contención Urbana (vivienda cerca de empleo/transporte), no es el polígono oficial.",
                             PopulationRadiusKm = 1.5,
                             PrefersHighTraffic = false,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -737,7 +755,8 @@ namespace RealEstate.Api.Migrations
                             MinLotSizeSqm = 40.0,
                             Notes = "40 m² por indicación directa del usuario (2026-12-01), reemplazando la estimación anterior de 120 m².",
                             PrefersHighTraffic = false,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -754,7 +773,8 @@ namespace RealEstate.Api.Migrations
                             MinLotSizeSqm = 60.0,
                             Notes = "Estimación; categoría genérica para un local comercial pequeño sin giro específico (60 m²/5 m de frente, por indicación directa del usuario) — para un giro particular, usa la fila específica del catálogo (farmacia, cafetería, etc.) si existe.",
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -775,7 +795,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; depende de tráfico peatonal/vehicular y visibilidad, similar a una tienda de conveniencia.",
                             PopulationRadiusKm = 1.0,
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -794,7 +815,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; sin radio de exclusión de competencia — la especialidad médica varía demasiado para que un conteo genérico de \"consultorios\" cercanos sea significativo.",
                             PopulationRadiusKm = 1.5,
                             PrefersHighTraffic = false,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -815,7 +837,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; depende de clientela de paso/visibilidad, similar a una boutique.",
                             PopulationRadiusKm = 1.0,
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -835,7 +858,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; cliente llega por cita, prioriza ambiente tranquilo sobre tráfico/visibilidad de escaparate.",
                             PopulationRadiusKm = 2.0,
                             PrefersHighTraffic = false,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -855,7 +879,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; formato compacto distinto de \"Tienda de conveniencia\" (más grande) ya en el catálogo — radio de exclusión más chico porque este formato tolera mayor densidad.",
                             PrefersCornerLot = true,
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -874,7 +899,8 @@ namespace RealEstate.Api.Migrations
                             MinLotSizeSqm = 60.0,
                             Notes = "Estimación; depende de tráfico peatonal/visibilidad, típicamente en plaza comercial o corredor comercial.",
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -896,7 +922,8 @@ namespace RealEstate.Api.Migrations
                             OwnBrandNames = "FARMACIAS GUADALAJARA",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -918,7 +945,8 @@ namespace RealEstate.Api.Migrations
                             OwnBrandNames = "FARMACIAS DEL AHORRO",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -940,7 +968,8 @@ namespace RealEstate.Api.Migrations
                             OwnBrandNames = "FARMACIAS SIMILARES",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -962,7 +991,8 @@ namespace RealEstate.Api.Migrations
                             OwnBrandNames = "FARMACIA SAN PABLO",
                             PopulationRadiusKm = 1.5,
                             PrefersCornerLot = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = true
                         },
                         new
                         {
@@ -984,7 +1014,8 @@ namespace RealEstate.Api.Migrations
                             OwnBrandNames = "LITTLE CAESARS",
                             PopulationRadiusKm = 1.5,
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -1006,7 +1037,8 @@ namespace RealEstate.Api.Migrations
                             OwnBrandNames = "DOMINO'S PIZZA",
                             PopulationRadiusKm = 1.5,
                             PrefersHighTraffic = true,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -1025,7 +1057,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
                             OwnBrandNames = "WALMART",
                             PopulationRadiusKm = 3.0,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -1044,7 +1077,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
                             OwnBrandNames = "BODEGA AURRERA",
                             PopulationRadiusKm = 3.0,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -1063,7 +1097,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
                             OwnBrandNames = "SORIANA",
                             PopulationRadiusKm = 3.0,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -1082,7 +1117,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
                             OwnBrandNames = "CHEDRAUI",
                             PopulationRadiusKm = 3.0,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -1101,7 +1137,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Mismos criterios que 'Supermercado' (id 6) — fila separada para canibalización por cadena. Riesgo: el término de búsqueda \"la comer\" podría traer oferta no relacionada cuyo nombre solo contenga \"comer\" (ej. una lonchería), si DENUE/Places no buscan frase exacta. Verificar con el primer recompute.",
                             OwnBrandNames = "LA COMER",
                             PopulationRadiusKm = 3.0,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -1120,7 +1157,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica (banner de La Comer). Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
                             OwnBrandNames = "FRESKO",
                             PopulationRadiusKm = 3.0,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         },
                         new
                         {
@@ -1139,7 +1177,8 @@ namespace RealEstate.Api.Migrations
                             Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica (banner de La Comer). Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
                             OwnBrandNames = "CITY MARKET",
                             PopulationRadiusKm = 3.0,
-                            PrefersPrimaryRoadAccess = true
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
                         });
                 });
 

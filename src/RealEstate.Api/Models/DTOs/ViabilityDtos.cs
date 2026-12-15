@@ -10,6 +10,7 @@ public class BusinessTypeCriteriaDto
     public double? MaxLotSizeSqm { get; set; }
     public bool? PrefersCornerLot { get; set; }
     public bool PrefersPrimaryRoadAccess { get; set; }
+    public bool RequiresPavedStreetAccess { get; set; }
     public bool? PrefersHighTraffic { get; set; }
     public double? PopulationRadiusKm { get; set; }
     public int? MinPopulationInRadius { get; set; }
@@ -39,6 +40,7 @@ public class BusinessTypeCriteriaUpdateDto
     public double? MaxLotSizeSqm { get; set; }
     public bool? PrefersCornerLot { get; set; }
     public bool PrefersPrimaryRoadAccess { get; set; }
+    public bool RequiresPavedStreetAccess { get; set; }
     public bool? PrefersHighTraffic { get; set; }
     public double? PopulationRadiusKm { get; set; }
     public int? MinPopulationInRadius { get; set; }

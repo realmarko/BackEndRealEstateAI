@@ -56,6 +56,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     // its lot dimensions happen to be generous.
     private const int HardBlockerScoreCap = 45;
 
+    // User-specified (2026-12-15): must land clearly below the 15% "No viable" threshold, for
+    // RequiresPavedStreetAccess — see that field's own comment for why this is stricter than the
+    // general HardBlockerScoreCap above.
+    private const int SevereHardBlockerScoreCap = 10;
+
     // Ley de Aguas Nacionales, Art. 3 fracción VIII: la ribera/zona federal es una faja de 10 m
     // contigua al cauce (de propiedad nacional, no edificable/no titulable), que baja a 5 m solo en
     // cauces con anchura no mayor de 5 m. No tenemos el ancho del cauce en los datos importados
@@ -412,6 +417,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // or fail. See its own call site for why it belongs here instead of in `checks`.
         var informationalChecks = new List<ViabilityCheckDto>();
         var hardBlockers = new List<string>();
+        // Stricter than hardBlockers below (SevereHardBlockerScoreCap, not HardBlockerScoreCap) —
+        // for a problem that isn't just "serious" but makes the business model itself impossible
+        // regardless of population (see RequiresPavedStreetAccess's own comment), not merely a
+        // legal/risk caveat that still leaves some viability.
+        var severeBlockers = new List<string>();
         // Unlike hardBlockers above (which caps the score at HardBlockerScoreCap — a serious
         // problem, but one that might still leave some viability), failing the lot's own minimum
         // frontage/size is disqualifying on its own: a business type simply doesn't fit on a lot
@@ -647,12 +657,24 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             if (lot.HasPavedStreet is { } pavedStreet)
             {
+                // RequiresPavedStreetAccess only fires here (never on unknown data — lot.HasPavedStreet
+                // is a confirmed, non-null false) and only caps the score, it doesn't zero it: the lot
+                // itself may still work for a different business type that doesn't need delivery trucks.
+                var severeAccessBlock = !pavedStreet && criterion.RequiresPavedStreetAccess;
                 checks.Add(new ViabilityCheckDto
                 {
                     Label = "Acceso vehicular",
                     Passed = pavedStreet,
-                    Detail = pavedStreet ? "Calle pavimentada con acceso vehicular." : "Sin calle pavimentada — este giro depende fuertemente del acceso vehicular."
+                    Detail = pavedStreet
+                        ? "Calle pavimentada con acceso vehicular."
+                        : severeAccessBlock
+                            ? "Sin calle pavimentada — este giro depende de camiones de reparto pesado (CEDIS, proveedores) y de tráfico vehicular de paso; una calle de terracería lo hace inviable sin importar la población cercana."
+                            : "Sin calle pavimentada — este giro depende fuertemente del acceso vehicular."
                 });
+                if (severeAccessBlock)
+                {
+                    severeBlockers.Add("calle sin pavimentar — impide el acceso de camiones de reparto pesado");
+                }
             }
             else if (lot.HasVehicleAccess is { } vehicleAccessFallback)
             {
@@ -1065,8 +1087,12 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // out of `checks` entirely, so it's excluded the same way automatically.
         var applicable = checks.Where(c => c.Passed is not null).ToList();
         var rawScore = applicable.Count == 0 ? 0 : (int)Math.Round(100.0 * applicable.Count(c => c.Passed!.Value) / applicable.Count);
-        var capped = hardBlockers.Count > 0 && rawScore > HardBlockerScoreCap;
+        // The tighter cap wins when both apply (e.g. a río-adjacent lot that's also on an unpaved
+        // street) — same list order (severe first) carries into ScoreCapReason below.
+        var cappedSeverely = severeBlockers.Count > 0 && rawScore > SevereHardBlockerScoreCap;
+        var capped = !cappedSeverely && hardBlockers.Count > 0 && rawScore > HardBlockerScoreCap;
         var disqualified = sizeDisqualifiers.Count > 0;
+        var allBlockers = severeBlockers.Concat(hardBlockers).ToList();
 
         // Null together when the admin hasn't recomputed this giro yet — see
         // BusinessViabilityDto.OportunidadPuntaje's own comment.
@@ -1084,10 +1110,10 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             Key = criterion.Key,
             DisplayName = criterion.DisplayName,
-            Score = disqualified ? 0 : (capped ? HardBlockerScoreCap : rawScore),
+            Score = disqualified ? 0 : (cappedSeverely ? SevereHardBlockerScoreCap : (capped ? HardBlockerScoreCap : rawScore)),
             ScoreCapReason = disqualified
                 ? $"No cumple el mínimo requerido: {string.Join("; ", sizeDisqualifiers)}."
-                : (capped ? $"Limitado por: {string.Join("; ", hardBlockers)}." : null),
+                : ((cappedSeverely || capped) ? $"Limitado por: {string.Join("; ", allBlockers)}." : null),
             Checks = checks.Concat(informationalChecks).ToList(),
             NearbyCompetitors = nearbyCompetitors,
             CompetitorsDataSource = competitorsDataSource,

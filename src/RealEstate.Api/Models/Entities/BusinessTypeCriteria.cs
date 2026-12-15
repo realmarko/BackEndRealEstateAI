@@ -44,6 +44,16 @@ public class BusinessTypeCriteria
 
     public bool PrefersPrimaryRoadAccess { get; set; }
 
+    // true only for the handful of chains whose operating model genuinely can't function on an
+    // unpaved street regardless of how dense the population is: OXXO/convenience, farmacia chains,
+    // gasolinera — frequent heavy delivery trucks (CEDIS/cervecera/Bimbo) that need to actually
+    // get in, turn around and not get stuck in mud, plus a business model built on vehicular
+    // pass-by traffic rather than destination shopping. Distinct from PrefersPrimaryRoadAccess
+    // (a preference that lowers the score some) — this is a hard operational blocker (2026-12-15,
+    // user-specified after a real listing's río-adjacent terracería access case). See
+    // ViabilityAnalysisService's SevereHardBlockerScoreCap for the score cap this triggers.
+    public bool RequiresPavedStreetAccess { get; set; }
+
     // null = no stated preference (most of the catalog); true = benefits from a busy road
     // (more exposure/walk-in traffic, e.g. a gas station or convenience store); false = actively
     // wants a quiet road (e.g. a school or residential development, where heavy traffic is a

@@ -53,6 +53,7 @@ public class BusinessTypeCriteriaController : ControllerBase
         criterion.MaxLotSizeSqm = dto.MaxLotSizeSqm;
         criterion.PrefersCornerLot = dto.PrefersCornerLot;
         criterion.PrefersPrimaryRoadAccess = dto.PrefersPrimaryRoadAccess;
+        criterion.RequiresPavedStreetAccess = dto.RequiresPavedStreetAccess;
         criterion.PrefersHighTraffic = dto.PrefersHighTraffic;
         criterion.PopulationRadiusKm = dto.PopulationRadiusKm;
         criterion.MinPopulationInRadius = dto.MinPopulationInRadius;
@@ -85,6 +86,7 @@ public class BusinessTypeCriteriaController : ControllerBase
         MaxLotSizeSqm = c.MaxLotSizeSqm,
         PrefersCornerLot = c.PrefersCornerLot,
         PrefersPrimaryRoadAccess = c.PrefersPrimaryRoadAccess,
+        RequiresPavedStreetAccess = c.RequiresPavedStreetAccess,
         PrefersHighTraffic = c.PrefersHighTraffic,
         PopulationRadiusKm = c.PopulationRadiusKm,
         MinPopulationInRadius = c.MinPopulationInRadius,
