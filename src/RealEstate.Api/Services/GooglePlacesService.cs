@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Linq;
 using Microsoft.Extensions.Options;
 using RealEstate.Api.Extensions;
 
@@ -146,7 +147,27 @@ public class GooglePlacesService : IGooglePlacesService
 
             results.Add(new DenueEstablishment(name, null, null, placeLat, placeLng));
         }
-        return results;
+        return DeduplicateByLocation(results, r => r.Lat, r => r.Lng, r => r.Name);
+    }
+
+    // A Text Search for a brand/keyword (e.g. "OXXO") also matches an unrelated service hosted
+    // inside that same store and named after it (an in-store Amazon/DHL/Western Union counter,
+    // whose own Places listing is literally named e.g. "Amazon Counter - OXXO-Uranga PBF") — Google
+    // gives that counter its own place, sitting at the exact same coordinates as the store itself.
+    // Found 2026-12-15: the opportunity tool's competitor pins showed "2 OXXOs" on top of each
+    // other at one real store. Rather than a brand-specific name blocklist (Amazon/DHL/Western
+    // Union/...), group every result by its own (rounded) coordinates — two entries within ~1m are
+    // the same physical place regardless of name — and keep only the one with the shortest name,
+    // since the host business's own listing is reliably shorter than a hyphenated sub-service one
+    // ("OXXO Uranga PBF" vs "Amazon Counter - OXXO-Uranga PBF"). Applied to every Text/Nearby Search
+    // result this service returns, not just "oxxo" — the exact same failure mode can hit Walmart,
+    // Chedraui, or any other brand query with a co-located counter service.
+    private static List<T> DeduplicateByLocation<T>(List<T> results, Func<T, double> lat, Func<T, double> lng, Func<T, string> name)
+    {
+        return results
+            .GroupBy(r => (Math.Round(lat(r), 5), Math.Round(lng(r), 5)))
+            .Select(group => group.OrderBy(r => name(r).Length).First())
+            .ToList();
     }
 
     private async Task<List<NearbyPlace>> FetchWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
@@ -208,7 +229,7 @@ public class GooglePlacesService : IGooglePlacesService
 
             results.Add(new NearbyPlace(name, address, rating, placeLat, placeLng));
         }
-        return results;
+        return DeduplicateByLocation(results, r => r.Lat, r => r.Lng, r => r.Name);
     }
 
     private async Task<List<DenueEstablishment>> FetchByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
@@ -262,6 +283,6 @@ public class GooglePlacesService : IGooglePlacesService
             // distance re-check here.
             results.Add(new DenueEstablishment(name, null, null, latEl.GetDouble(), lngEl.GetDouble()));
         }
-        return results;
+        return DeduplicateByLocation(results, r => r.Lat, r => r.Lng, r => r.Name);
     }
 }
