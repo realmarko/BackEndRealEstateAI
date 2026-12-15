@@ -171,6 +171,26 @@ public class NearbyTrafficCountStationDto
     public int DistanceMeters { get; set; }
 }
 
+// The nearest mapped river/canal/lake (WaterFeature/WaterBody — see WaterRailwayProximity).
+// Distance alone is reported here for display; ViabilityAnalysisService.WaterZonaFederalMeters is
+// what actually turns this into a hard blocker (Ley de Aguas Nacionales zona federal, 10 m).
+public class NearbyWaterFeatureDto
+{
+    public string? Name { get; set; }
+    public string Fclass { get; set; } = string.Empty;
+    public int DistanceMeters { get; set; }
+}
+
+// The nearest mapped railway track (RailwaySegment — see WaterRailwayProximity), same
+// informational-only reasoning as NearbyWaterFeatureDto above (derecho-de-vía buffer not decided
+// yet).
+public class NearbyRailwayDto
+{
+    public string? Name { get; set; }
+    public string Fclass { get; set; } = string.Empty;
+    public int DistanceMeters { get; set; }
+}
+
 // Low/Moderate/High bucketing of the delay ratio Google Routes API reports for the nearest
 // major road (live "duration" vs. free-flow "staticDuration") — see GoogleTrafficService. This
 // is a real-time snapshot, not an average-annual-daily-traffic (AADT) count: it tells you how
@@ -241,4 +261,10 @@ public class ViabilityAnalysisDto
     public TrafficCongestionLevel? TrafficCongestionLevel { get; set; }
     public string? TrafficCongestionRoadName { get; set; }
     public bool TrafficDataUnavailable { get; set; }
+    // Null is a real "none within DefaultSearchRadiusMeters" (same as NearbyInfrastructureProjects
+    // above) — the water/railway import only covers Puebla/Tlaxcala/Querétaro today, so a point
+    // genuinely outside that coverage also reads as null; there's no *DataUnavailable companion
+    // flag for either since there's no external call to fail, just a local lookup.
+    public NearbyWaterFeatureDto? NearestWaterFeature { get; set; }
+    public NearbyRailwayDto? NearestRailway { get; set; }
 }

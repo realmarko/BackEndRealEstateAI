@@ -56,6 +56,17 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     // its lot dimensions happen to be generous.
     private const int HardBlockerScoreCap = 45;
 
+    // Ley de Aguas Nacionales, Art. 3 fracción VIII: la ribera/zona federal es una faja de 10 m
+    // contigua al cauce (de propiedad nacional, no edificable/no titulable), que baja a 5 m solo en
+    // cauces con anchura no mayor de 5 m. No tenemos el ancho del cauce en los datos importados
+    // (OSM no lo trae), así que usamos 10 m para todos los casos — esto puede sobre-marcar algún
+    // arroyo angosto como bloqueado cuando legalmente bastaría con 5 m, pero nunca al revés, que es
+    // el error que de verdad importa para un predio que se va a vender. Es un bloqueador LEGAL (no
+    // se puede titular/edificar esa franja), no una afirmación de riesgo de inundación — eso
+    // necesitaría datos reales de la mancha de inundación (Atlas de Riesgo CONAGUA/CENAPRED), que
+    // no tenemos.
+    private const double WaterZonaFederalMeters = 10;
+
     private readonly ApplicationDbContext _db;
     private readonly IDenueService _denueService;
     private readonly IGooglePlacesService _placesService;
@@ -141,6 +152,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // only safe way to add a second _db-backed lookup alongside it.
         var nearbyInfrastructureProjects = await InfrastructureProjectProximity.FindNearbyAsync(_db, lat, lng, InfrastructureProjectProximity.DefaultRadiusMeters, cancellationToken);
         var nearbyTrafficCountStation = await TrafficCountStationProximity.FindNearestAsync(_db, lat, lng, TrafficCountStationProximity.DefaultRadiusMeters, cancellationToken);
+        var nearestWater = await WaterRailwayProximity.FindNearestWaterAsync(_db, lat, lng, WaterRailwayProximity.DefaultSearchRadiusMeters, cancellationToken);
+        var nearestRailway = await WaterRailwayProximity.FindNearestRailwayAsync(_db, lat, lng, WaterRailwayProximity.DefaultSearchRadiusMeters, cancellationToken);
         var oportunidadScores = await LoadOportunidadScoresAsync(lat, lng, cancellationToken);
         var oportunidadSettings = await _oportunidadSettingsProvider.GetAsync(cancellationToken);
 
@@ -224,6 +237,18 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 Tdpa = station.Tdpa,
                 Period = station.Period,
                 DistanceMeters = station.DistanceMeters
+            } : null,
+            NearestWaterFeature = nearestWater is { } water ? new NearbyWaterFeatureDto
+            {
+                Name = water.Name,
+                Fclass = water.Fclass,
+                DistanceMeters = (int)Math.Round(water.DistanceMeters)
+            } : null,
+            NearestRailway = nearestRailway is { } railway ? new NearbyRailwayDto
+            {
+                Name = railway.Name,
+                Fclass = railway.Fclass,
+                DistanceMeters = (int)Math.Round(railway.DistanceMeters)
             } : null
         };
 
@@ -231,7 +256,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             result.Businesses.Add(await ScoreBusinessAsync(
                 criterion, lat, lng, lot, population, trafficCondition?.Level, nearbyTrafficCountStation is not null,
-                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, cancellationToken));
+                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, cancellationToken));
         }
 
         return result;
@@ -345,6 +370,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         List<PoiCategoryResultDto> poiProximity,
         Dictionary<string, OportunidadScore> oportunidadScores,
         double vialidadWeight,
+        NearbyWaterFeature? nearestWater,
         CancellationToken cancellationToken)
     {
         var checks = new List<ViabilityCheckDto>();
@@ -824,6 +850,17 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 Passed = null,
                 Detail = "No se pudo evaluar: no se reportó si el predio está en zona de riesgo de inundación."
             });
+        }
+
+        if (nearestWater is { } water && water.DistanceMeters <= WaterZonaFederalMeters)
+        {
+            checks.Add(new ViabilityCheckDto
+            {
+                Label = "Zona federal (río/canal)",
+                Passed = false,
+                Detail = $"A {water.DistanceMeters:0.#} m de {(water.Name ?? "un cauce mapeado")} — dentro de los {WaterZonaFederalMeters:0.#} m de zona federal (Ley de Aguas Nacionales), terreno nacional no edificable/no titulable."
+            });
+            hardBlockers.Add($"zona federal de {(water.Name ?? "un cauce")} a {water.DistanceMeters:0.#} m");
         }
 
         var legalIssues = new List<string>();
