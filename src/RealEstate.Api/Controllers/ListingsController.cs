@@ -780,17 +780,6 @@ public class ListingsController : ControllerBase
         return Ok(analysis);
     }
 
-    [HttpGet("{id:guid}/debug-viability-at")]
-    public async Task<ActionResult<ViabilityAnalysisDto>> DebugViabilityAt(Guid id, double? lat, double? lng, bool? pavedOverride, CancellationToken cancellationToken)
-    {
-        var listing = await _db.Listings.AsNoTracking().Include(l => l.LandUseCategory).FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
-        if (listing is null) return NotFound();
-        var ctx = BuildLotContext(listing);
-        if (pavedOverride is not null) ctx = ctx with { HasPavedStreet = pavedOverride };
-        var analysis = await _viabilityAnalysis.AnalyzeAsync(lat ?? listing.Latitude, lng ?? listing.Longitude, ctx, cancellationToken);
-        return Ok(analysis);
-    }
-
     // GET /api/listings/5/viability-report-pdf — the ungated half of the lead magnet: same PDF as
     // RequestViabilityReport below, but anonymous, no name/email, no Inquiry row. Exists alongside
     // that POST endpoint (left untouched) because the viability-report-page's "Descargar Reporte
