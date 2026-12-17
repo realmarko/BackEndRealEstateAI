@@ -133,6 +133,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     public async Task<ViabilityAnalysisDto> AnalyzeAsync(double lat, double lng, ViabilityLotContext lot, CancellationToken cancellationToken = default)
     {
         var criteria = await _db.BusinessTypeCriteria.AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
+        var synergyRules = await _db.BusinessSynergyRules.AsNoTracking().ToListAsync(cancellationToken);
 
         // Looked up once and reused by every business row below — the AGEB containing the point,
         // not a true per-business-radius buffer (that would need per-radius spatial queries);
@@ -339,7 +340,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             result.Businesses.Add(await ScoreBusinessAsync(
                 criterion, lat, lng, lot, population, effectivePopulation, catchmentBarrierFraction, trafficCondition?.Level, nearbyTrafficCountStation is not null,
-                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, cancellationToken));
+                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, cancellationToken));
         }
 
         return result;
@@ -456,6 +457,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         Dictionary<string, OportunidadScore> oportunidadScores,
         double vialidadWeight,
         NearbyWaterFeature? nearestWater,
+        List<BusinessSynergyRule> synergyRules,
         CancellationToken cancellationToken)
     {
         var checks = new List<ViabilityCheckDto>();
@@ -1139,12 +1141,100 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             });
         }
 
+        // Co-tenancy (sección 8 del documento de referencia / Fase 0 de 2026-12-17 — ver
+        // database/data-imports/cotenancy-coverage-check/). A rule only applies to the giro it was
+        // written for (EvaluatedGiroKey == criterion.Key, exact match — no fallback to a chain's
+        // generic key today, e.g. a rule seeded against "pharmacy" does NOT also apply to
+        // "pharmacy_guadalajara": left as an explicit open question on BusinessSynergyRule's own
+        // doc comment, not solved here). DENUE first (free) across every keyword variant (summed,
+        // not deduplicated — an approximation, same spirit as every other "good enough" count in
+        // this service); Places only when every DENUE keyword comes back empty, same
+        // "fallback, never double-pay" pattern as the competitor check above. A lookup that finds
+        // nothing is skipped silently (not scored either way) — same "don't fabricate an absence
+        // we couldn't actually confirm" reasoning as every other check here, not a failure.
+        var synergyScoreAdjustment = 0;
+        foreach (var rule in synergyRules.Where(r => r.EvaluatedGiroKey == criterion.Key))
+        {
+            var keywords = rule.NearbyGiroKeywords.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (keywords.Length == 0) continue;
+
+            // Each keyword variant is resolved independently — a transient DENUE failure on one
+            // (e.g. "tacos" times out) must not discard a real count another variant already
+            // found (e.g. "taqueria" returned 3). Only a keyword whose own lookup failed is
+            // logged and skipped; the rule itself is never discarded wholesale for that reason.
+            var nearbyCount = 0;
+            foreach (var keyword in keywords)
+            {
+                try
+                {
+                    nearbyCount += await _denueService.CountNearbyAsync(keyword, lat, lng, rule.RadiusMeters, cancellationToken);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    _logger.LogWarning(ex, "DENUE synergy lookup failed for rule {RuleId}, keyword {Keyword} at {Lat},{Lng}", rule.Id, keyword, lat, lng);
+                }
+            }
+            if (nearbyCount == 0)
+            {
+                try
+                {
+                    var placesResults = await _placesService.SearchNearbyAsync(keywords[0], lat, lng, rule.RadiusMeters, cancellationToken);
+                    nearbyCount = placesResults.Count;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    _logger.LogWarning(ex, "Places synergy lookup failed for rule {RuleId}, keyword {Keyword} at {Lat},{Lng}", rule.Id, keywords[0], lat, lng);
+                }
+            }
+
+            if (nearbyCount == 0) continue;
+
+            switch (rule.EffectType)
+            {
+                case SynergyEffectType.Synergy:
+                    synergyScoreAdjustment += rule.ScoreDelta ?? 0;
+                    checks.Add(new ViabilityCheckDto
+                    {
+                        Label = $"Sinergia: {rule.NearbyGiroLabel}",
+                        Passed = true,
+                        Detail = $"{nearbyCount} negocio(s) de este tipo dentro de {rule.RadiusMeters:N0} m — combinación favorable, no es competencia directa."
+                    });
+                    break;
+                case SynergyEffectType.Cannibalization:
+                    // Forzado a negativo en código, no por convención del dato — un ScoreDelta
+                    // sembrado o editado por un admin en positivo (la forma natural de escribir
+                    // "penaliza 15 puntos" es 15, no -15) sigue restando, nunca sumando.
+                    synergyScoreAdjustment -= Math.Abs(rule.ScoreDelta ?? 0);
+                    checks.Add(new ViabilityCheckDto
+                    {
+                        Label = $"Canibalización: {rule.NearbyGiroLabel}",
+                        Passed = false,
+                        Detail = $"{nearbyCount} negocio(s) que compiten por el mismo cliente dentro de {rule.RadiusMeters:N0} m."
+                    });
+                    break;
+                case SynergyEffectType.RegulatoryBlock:
+                    severeBlockers.Add($"{rule.NearbyGiroLabel.ToLowerInvariant()} a menos de {rule.RadiusMeters:N0} m (restricción normativa)");
+                    checks.Add(new ViabilityCheckDto
+                    {
+                        Label = $"Restricción normativa: {rule.NearbyGiroLabel}",
+                        Passed = false,
+                        Detail = $"{nearbyCount} negocio(s) dentro de {rule.RadiusMeters:N0} m — combinación no permitida por normatividad municipal típica."
+                    });
+                    break;
+            }
+        }
+
         // A missing value (Passed == null) is excluded from both sides of the ratio — a listing
         // we mostly don't have data for shows a score based only on what IS known, rather than
         // that gap counting as a failure. `informationalChecks` (declared above) was already
         // out of `checks` entirely, so it's excluded the same way automatically.
         var applicable = checks.Where(c => c.Passed is not null).ToList();
         var rawScore = applicable.Count == 0 ? 0 : (int)Math.Round(100.0 * applicable.Count(c => c.Passed!.Value) / applicable.Count);
+        // Co-tenancy's ScoreDelta is an explicit additive adjustment, not another entry in the
+        // pass/fail ratio above — see BusinessSynergyRule's own doc comment for why (it's a
+        // graded +/- signal, not a binary check). Clamped the same way the final Score is clamped
+        // elsewhere in this service.
+        rawScore = Math.Clamp(rawScore + synergyScoreAdjustment, 0, 100);
         // The tighter cap wins when both apply (e.g. a río-adjacent lot that's also on an unpaved
         // street) — same list order (severe first) carries into ScoreCapReason below.
         var cappedSeverely = severeBlockers.Count > 0 && rawScore > SevereHardBlockerScoreCap;

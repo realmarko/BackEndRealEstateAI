@@ -32,6 +32,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<TrafficCountStation> TrafficCountStations => Set<TrafficCountStation>();
     public DbSet<LandUseCategory> LandUseCategories => Set<LandUseCategory>();
     public DbSet<BusinessTypeCriteria> BusinessTypeCriteria => Set<BusinessTypeCriteria>();
+    public DbSet<BusinessSynergyRule> BusinessSynergyRules => Set<BusinessSynergyRule>();
     public DbSet<PipelineStage> PipelineStages => Set<PipelineStage>();
     public DbSet<PipelineStageDocumentTemplate> PipelineStageDocumentTemplates => Set<PipelineStageDocumentTemplate>();
     public DbSet<SaleProcess> SaleProcesses => Set<SaleProcess>();
@@ -255,7 +256,42 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
                 new BusinessTypeCriteria { Id = 38, Key = "supermarket_chedraui", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Chedraui", DenueSearchTerm = "chedraui", GooglePlacesType = "supermarket", MinFrontageMeters = 40, MinLotSizeSqm = 3000, PrefersPrimaryRoadAccess = true, PopulationRadiusKm = 3, MinPopulationInRadius = 25000, CompetitorExclusionRadiusMeters = 1500, AcceptableLandUseCategories = "Urbano,Comercial", HuffDistanceDecayExponentOverride = 1.3, OwnBrandNames = "CHEDRAUI", Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places." },
                 new BusinessTypeCriteria { Id = 39, Key = "supermarket_lacomer", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "La Comer", DenueSearchTerm = "la comer", GooglePlacesType = "supermarket", MinFrontageMeters = 40, MinLotSizeSqm = 3000, PrefersPrimaryRoadAccess = true, PopulationRadiusKm = 3, MinPopulationInRadius = 25000, CompetitorExclusionRadiusMeters = 1500, AcceptableLandUseCategories = "Urbano,Comercial", HuffDistanceDecayExponentOverride = 1.3, OwnBrandNames = "LA COMER", Notes = "Mismos criterios que 'Supermercado' (id 6) — fila separada para canibalización por cadena. Riesgo: el término de búsqueda \"la comer\" podría traer oferta no relacionada cuyo nombre solo contenga \"comer\" (ej. una lonchería), si DENUE/Places no buscan frase exacta. Verificar con el primer recompute." },
                 new BusinessTypeCriteria { Id = 40, Key = "supermarket_fresko", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Fresko", DenueSearchTerm = "fresko", GooglePlacesType = "supermarket", MinFrontageMeters = 40, MinLotSizeSqm = 3000, PrefersPrimaryRoadAccess = true, PopulationRadiusKm = 3, MinPopulationInRadius = 25000, CompetitorExclusionRadiusMeters = 1500, AcceptableLandUseCategories = "Urbano,Comercial", HuffDistanceDecayExponentOverride = 1.3, OwnBrandNames = "FRESKO", Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica (banner de La Comer). Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places." },
-                new BusinessTypeCriteria { Id = 41, Key = "supermarket_citymarket", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "City Market", DenueSearchTerm = "city market", GooglePlacesType = "supermarket", MinFrontageMeters = 40, MinLotSizeSqm = 3000, PrefersPrimaryRoadAccess = true, PopulationRadiusKm = 3, MinPopulationInRadius = 25000, CompetitorExclusionRadiusMeters = 1500, AcceptableLandUseCategories = "Urbano,Comercial", HuffDistanceDecayExponentOverride = 1.3, OwnBrandNames = "CITY MARKET", Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica (banner de La Comer). Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places." }
+                new BusinessTypeCriteria { Id = 41, Key = "supermarket_citymarket", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "City Market", DenueSearchTerm = "city market", GooglePlacesType = "supermarket", MinFrontageMeters = 40, MinLotSizeSqm = 3000, PrefersPrimaryRoadAccess = true, PopulationRadiusKm = 3, MinPopulationInRadius = 25000, CompetitorExclusionRadiusMeters = 1500, AcceptableLandUseCategories = "Urbano,Comercial", HuffDistanceDecayExponentOverride = 1.3, OwnBrandNames = "CITY MARKET", Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica (banner de La Comer). Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places." },
+                // Formato "Express" de Femsa/Walmart: tienda de proximidad, no el hipermercado de
+                // id 36 — dimensiones propias (más chicas) en vez de copiar las de "Supermercado"
+                // genérica. Fila separada para que la canibalización de marca (OwnBrandNames) se
+                // calcule contra este formato específico, no contra la Bodega Aurrera grande.
+                new BusinessTypeCriteria { Id = 42, Key = "aurrera_express", BenefitsFromNearbyResidentialGrowth = true, DisplayName = "Bodega Aurrera Express", DenueSearchTerm = "bodega aurrera express", GooglePlacesType = "supermarket", MinFrontageMeters = 20, MinLotSizeSqm = 800, MaxLotSizeSqm = 1500, PrefersCornerLot = true, PrefersPrimaryRoadAccess = true, PrefersHighTraffic = true, PopulationRadiusKm = 1.5, MinPopulationInRadius = 12000, CompetitorExclusionRadiusMeters = 700, AcceptableLandUseCategories = "Urbano,Comercial", HuffDistanceDecayExponentOverride = 2.0, OwnBrandNames = "BODEGA AURRERA EXPRESS", Notes = "Estimación propia (formato de proximidad, no el hipermercado de 'Bodega Aurrera' id 36) — no validada con la cadena. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de este formato (y no de la Bodega Aurrera grande) en DENUE/Google Places." }
+            );
+        });
+
+        builder.Entity<BusinessSynergyRule>(entity =>
+        {
+            entity.Property(r => r.EvaluatedGiroKey).HasMaxLength(50).IsRequired();
+            entity.HasIndex(r => r.EvaluatedGiroKey);
+            entity.Property(r => r.NearbyGiroLabel).HasMaxLength(80).IsRequired();
+            entity.Property(r => r.NearbyGiroKeywords).HasMaxLength(200).IsRequired();
+            entity.Property(r => r.Notes).HasMaxLength(500).IsRequired();
+
+            // Sembrado solo con los pares ancla+satélite que la Fase 0 (ver
+            // database/data-imports/cotenancy-coverage-check/) confirmó con cobertura real de
+            // DENUE/Places detectable en Puebla/Tlaxcala/Querétaro (2026-12-17: 66.3% de 918
+            // combinaciones evaluadas). "Lavandería" se dejó fuera a propósito — fue el peor
+            // cubierto (44.7%), probablemente porque DENUE/Places lo catalogan distinto (ver si
+            // "tintoreria" mejora el match antes de sembrarlo). ScoreDelta es un punto de partida
+            // razonado (mismo patrón "provisional, no calibrado" que BusinessTypeCriteria), no un
+            // número medido contra resultados reales — ajustar vía admin conforme se calibre.
+            // Pendiente de diseño (no resuelto aquí): si una regla sembrada contra el Key genérico
+            // ("pharmacy", "convenience_store", "supermarket") debe aplicar también a sus variantes
+            // de cadena (pharmacy_guadalajara, supermarket_walmart, etc.) — eso depende de cómo
+            // Fase 2 implemente el matching, no de este esquema.
+            entity.HasData(
+                new BusinessSynergyRule { Id = 1, EvaluatedGiroKey = "convenience_store", NearbyGiroLabel = "Taquería/antojitos", NearbyGiroKeywords = "taqueria,antojitos,tacos", EffectType = SynergyEffectType.Synergy, ScoreDelta = 10, RadiusMeters = 200, Notes = "Fase 0: 61.7% de cobertura real (DENUE+Places) en la muestra de 11 municipios. Sección 8 del documento de referencia (OXXO: comida rápida al paso)." },
+                new BusinessSynergyRule { Id = 2, EvaluatedGiroKey = "convenience_store", NearbyGiroLabel = "Estética/barbería", NearbyGiroKeywords = "estetica,barberia,salon de belleza", EffectType = SynergyEffectType.Synergy, ScoreDelta = 8, RadiusMeters = 200, Notes = "Fase 0: 80.9% de cobertura real — el giro satélite mejor cubierto de la muestra." },
+                new BusinessSynergyRule { Id = 3, EvaluatedGiroKey = "convenience_store", NearbyGiroLabel = "Ferretería/tlapalería", NearbyGiroKeywords = "ferreteria,tlapaleria", EffectType = SynergyEffectType.Synergy, ScoreDelta = 5, RadiusMeters = 200, Notes = "Fase 0: 53.2% de cobertura real." },
+                new BusinessSynergyRule { Id = 4, EvaluatedGiroKey = "pharmacy", NearbyGiroLabel = "Laboratorio clínico", NearbyGiroKeywords = "laboratorio clinico,laboratorio de analisis,analisis clinicos", EffectType = SynergyEffectType.Synergy, ScoreDelta = 10, RadiusMeters = 200, Notes = "Fase 0: 57.4% de cobertura real. Sección 8 (Farmacia: laboratorios de análisis clínicos)." },
+                new BusinessSynergyRule { Id = 5, EvaluatedGiroKey = "pharmacy", NearbyGiroLabel = "Consultorio médico/dental", NearbyGiroKeywords = "consultorio medico,consultorio dental,clinica dental", EffectType = SynergyEffectType.Synergy, ScoreDelta = 8, RadiusMeters = 200, Notes = "No medido directamente en Fase 0 (se probó 'laboratorio clinico', no 'consultorio') — estimación por analogía, verificar cobertura real antes de confiar en el número." },
+                new BusinessSynergyRule { Id = 6, EvaluatedGiroKey = "supermarket", NearbyGiroLabel = "Tortillería/panadería", NearbyGiroKeywords = "tortilleria,panaderia", EffectType = SynergyEffectType.Synergy, ScoreDelta = 6, RadiusMeters = 200, Notes = "Fase 0: 51.1% de cobertura real para 'tortilleria'. Sección 8 (Supermercado/descuento: tortillerías y panaderías tradicionales)." }
             );
         });
 

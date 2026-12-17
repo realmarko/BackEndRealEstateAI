@@ -352,6 +352,128 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.BusinessSynergyRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("EffectType")
+                        .HasColumnType("integer")
+                        .HasColumnName("effect_type");
+
+                    b.Property<string>("EvaluatedGiroKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("evaluated_giro_key");
+
+                    b.Property<string>("NearbyGiroKeywords")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nearby_giro_keywords");
+
+                    b.Property<string>("NearbyGiroLabel")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("nearby_giro_label");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<int>("RadiusMeters")
+                        .HasColumnType("integer")
+                        .HasColumnName("radius_meters");
+
+                    b.Property<int?>("ScoreDelta")
+                        .HasColumnType("integer")
+                        .HasColumnName("score_delta");
+
+                    b.HasKey("Id")
+                        .HasName("pk_business_synergy_rules");
+
+                    b.HasIndex("EvaluatedGiroKey")
+                        .HasDatabaseName("ix_business_synergy_rules_evaluated_giro_key");
+
+                    b.ToTable("business_synergy_rules", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "convenience_store",
+                            NearbyGiroKeywords = "taqueria,antojitos,tacos",
+                            NearbyGiroLabel = "Taquería/antojitos",
+                            Notes = "Fase 0: 61.7% de cobertura real (DENUE+Places) en la muestra de 11 municipios. Sección 8 del documento de referencia (OXXO: comida rápida al paso).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 10
+                        },
+                        new
+                        {
+                            Id = 2,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "convenience_store",
+                            NearbyGiroKeywords = "estetica,barberia,salon de belleza",
+                            NearbyGiroLabel = "Estética/barbería",
+                            Notes = "Fase 0: 80.9% de cobertura real — el giro satélite mejor cubierto de la muestra.",
+                            RadiusMeters = 200,
+                            ScoreDelta = 8
+                        },
+                        new
+                        {
+                            Id = 3,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "convenience_store",
+                            NearbyGiroKeywords = "ferreteria,tlapaleria",
+                            NearbyGiroLabel = "Ferretería/tlapalería",
+                            Notes = "Fase 0: 53.2% de cobertura real.",
+                            RadiusMeters = 200,
+                            ScoreDelta = 5
+                        },
+                        new
+                        {
+                            Id = 4,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "pharmacy",
+                            NearbyGiroKeywords = "laboratorio clinico,laboratorio de analisis,analisis clinicos",
+                            NearbyGiroLabel = "Laboratorio clínico",
+                            Notes = "Fase 0: 57.4% de cobertura real. Sección 8 (Farmacia: laboratorios de análisis clínicos).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 10
+                        },
+                        new
+                        {
+                            Id = 5,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "pharmacy",
+                            NearbyGiroKeywords = "consultorio medico,consultorio dental,clinica dental",
+                            NearbyGiroLabel = "Consultorio médico/dental",
+                            Notes = "No medido directamente en Fase 0 (se probó 'laboratorio clinico', no 'consultorio') — estimación por analogía, verificar cobertura real antes de confiar en el número.",
+                            RadiusMeters = 200,
+                            ScoreDelta = 8
+                        },
+                        new
+                        {
+                            Id = 6,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "supermarket",
+                            NearbyGiroKeywords = "tortilleria,panaderia",
+                            NearbyGiroLabel = "Tortillería/panadería",
+                            Notes = "Fase 0: 51.1% de cobertura real para 'tortilleria'. Sección 8 (Supermercado/descuento: tortillerías y panaderías tradicionales).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 6
+                        });
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.BusinessTypeCriteria", b =>
                 {
                     b.Property<int>("Id")
@@ -1177,6 +1299,29 @@ namespace RealEstate.Api.Migrations
                             Notes = "Mismos criterios de sitio que 'Supermercado' genérica (id 6) — fila separada solo para que la canibalización se calcule contra esta cadena específica (banner de La Comer). Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de esta cadena en DENUE/Google Places.",
                             OwnBrandNames = "CITY MARKET",
                             PopulationRadiusKm = 3.0,
+                            PrefersPrimaryRoadAccess = true,
+                            RequiresPavedStreetAccess = false
+                        },
+                        new
+                        {
+                            Id = 42,
+                            AcceptableLandUseCategories = "Urbano,Comercial",
+                            BenefitsFromNearbyResidentialGrowth = true,
+                            CompetitorExclusionRadiusMeters = 700,
+                            DenueSearchTerm = "bodega aurrera express",
+                            DisplayName = "Bodega Aurrera Express",
+                            GooglePlacesType = "supermarket",
+                            HuffDistanceDecayExponentOverride = 2.0,
+                            Key = "aurrera_express",
+                            MaxLotSizeSqm = 1500.0,
+                            MinFrontageMeters = 20.0,
+                            MinLotSizeSqm = 800.0,
+                            MinPopulationInRadius = 12000,
+                            Notes = "Estimación propia (formato de proximidad, no el hipermercado de 'Bodega Aurrera' id 36) — no validada con la cadena. Verificar con el primer recompute que el término de búsqueda realmente devuelva resultados de este formato (y no de la Bodega Aurrera grande) en DENUE/Google Places.",
+                            OwnBrandNames = "BODEGA AURRERA EXPRESS",
+                            PopulationRadiusKm = 1.5,
+                            PrefersCornerLot = true,
+                            PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false
                         });
