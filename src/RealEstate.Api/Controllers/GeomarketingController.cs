@@ -31,7 +31,7 @@ public class GeomarketingController : ControllerBase
     // without this, the endpoint would forward any caller-supplied text straight to INEGI,
     // turning this app's own token and rate-limit budget into a free, open DENUE search proxy
     // for anyone who finds the URL, not just the map feature this exists for.
-    private static readonly HashSet<string> AllowedSearchTerms = new(StringComparer.OrdinalIgnoreCase) { "farmacia", "gimnasio", "oxxo", "gasolinera" };
+    private static readonly HashSet<string> AllowedSearchTerms = new(StringComparer.OrdinalIgnoreCase) { "farmacia", "gimnasio", "oxxo", "gasolinera", "tienda 3b" };
 
     // Must stay in sync with the frontend's POI_CATEGORIES (map-view.component.ts) — same
     // "never forward caller-supplied text to a paid API" reasoning as AllowedSearchTerms above.
@@ -83,7 +83,11 @@ public class GeomarketingController : ControllerBase
         ["farmacia"] = "pharmacy",
         ["gimnasio"] = "gym",
         ["oxxo"] = "convenience_store",
-        ["gasolinera"] = "gas_station"
+        ["gasolinera"] = "gas_station",
+        // "convenience_store", no "grocery_or_supermarket" — 3B es el mismo formato de tienda de
+        // conveniencia que OXXO (ver map-view.component.ts), y este Places type-only lookup mide
+        // saturación de la categoría general, igual que ya hace oxxo arriba.
+        ["tienda 3b"] = "convenience_store"
     };
 
     private static readonly GeoJsonWriter GeoJsonWriter = new();
