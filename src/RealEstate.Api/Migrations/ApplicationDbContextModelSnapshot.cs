@@ -471,6 +471,105 @@ namespace RealEstate.Api.Migrations
                             Notes = "Fase 0: 51.1% de cobertura real para 'tortilleria'. Sección 8 (Supermercado/descuento: tortillerías y panaderías tradicionales).",
                             RadiusMeters = 200,
                             ScoreDelta = 6
+                        },
+                        new
+                        {
+                            Id = 7,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "tiendas_3b",
+                            NearbyGiroKeywords = "taqueria,antojitos,tacos",
+                            NearbyGiroLabel = "Taquería/antojitos",
+                            Notes = "Mismo delta que convenience_store (id 1) — 3B es el mismo formato de conveniencia que OXXO. Muestra propia de 3B en Fase 0: 67% (2/3), consistente pero insuficiente para calibrar un número distinto.",
+                            RadiusMeters = 200,
+                            ScoreDelta = 10
+                        },
+                        new
+                        {
+                            Id = 8,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "tiendas_3b",
+                            NearbyGiroKeywords = "estetica,barberia,salon de belleza",
+                            NearbyGiroLabel = "Estética/barbería",
+                            Notes = "Mismo delta que convenience_store (id 2). Muestra propia de 3B en Fase 0: 100% (3/3).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 8
+                        },
+                        new
+                        {
+                            Id = 9,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "tiendas_3b",
+                            NearbyGiroKeywords = "ferreteria,tlapaleria",
+                            NearbyGiroLabel = "Ferretería/tlapalería",
+                            Notes = "Mismo delta que convenience_store (id 3). Muestra propia de 3B en Fase 0: 100% (3/3).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 5
+                        },
+                        new
+                        {
+                            Id = 10,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "pharmacy_guadalajara",
+                            NearbyGiroKeywords = "laboratorio clinico,laboratorio de analisis,analisis clinicos",
+                            NearbyGiroLabel = "Laboratorio clínico",
+                            Notes = "Mismo delta que pharmacy (id 4). Desglose propio de Fase 0 para esta cadena: 76.9% (10/13).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 10
+                        },
+                        new
+                        {
+                            Id = 11,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "pharmacy_ahorro",
+                            NearbyGiroKeywords = "laboratorio clinico,laboratorio de analisis,analisis clinicos",
+                            NearbyGiroLabel = "Laboratorio clínico",
+                            Notes = "Mismo delta que pharmacy (id 4). Desglose propio de Fase 0 para esta cadena: 85.7% (18/21).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 10
+                        },
+                        new
+                        {
+                            Id = 12,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "pharmacy_similares",
+                            NearbyGiroKeywords = "laboratorio clinico,laboratorio de analisis,analisis clinicos",
+                            NearbyGiroLabel = "Laboratorio clínico",
+                            Notes = "Mismo delta que pharmacy (id 4). Desglose propio de Fase 0 para esta cadena: 73.7% (14/19).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 10
+                        },
+                        new
+                        {
+                            Id = 13,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "supermarket_bodega_aurrera",
+                            NearbyGiroKeywords = "tortilleria,panaderia",
+                            NearbyGiroLabel = "Tortillería/panadería",
+                            Notes = "Mismo delta que supermarket (id 6). Desglose propio de Fase 0 para esta cadena: 57.1% (8/14).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 6
+                        },
+                        new
+                        {
+                            Id = 14,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "aurrera_express",
+                            NearbyGiroKeywords = "tortilleria,panaderia",
+                            NearbyGiroLabel = "Tortillería/panadería",
+                            Notes = "Mismo delta que supermarket (id 6). Desglose propio de Fase 0 para esta cadena: 60% (6/10).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 6
+                        },
+                        new
+                        {
+                            Id = 15,
+                            EffectType = 0,
+                            EvaluatedGiroKey = "supermarket_chedraui",
+                            NearbyGiroKeywords = "tortilleria,panaderia",
+                            NearbyGiroLabel = "Tortillería/panadería",
+                            Notes = "Mismo delta que supermarket (id 6). Desglose propio de Fase 0 para esta cadena: 53.3% (8/15).",
+                            RadiusMeters = 200,
+                            ScoreDelta = 6
                         });
                 });
 
