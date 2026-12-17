@@ -1093,10 +1093,14 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 }
 
                 // Still shown in informationalChecks (not checks) so it never dilutes the plain
-                // pass/fail ratio below — but unlike before 2026-12-17, a real competitor now also
-                // costs real points via scoreAdjustments (flat -25, not graded by count: the
-                // decision to seed a lot with a direct competitor already this close is the same
-                // kind of mistake whether there's 1 or 3 of them).
+                // pass/fail ratio below. A real competitor also caps the score outright via
+                // hardBlockers (HardBlockerScoreCap) rather than only subtracting points — a flat
+                // subtraction tried first (2026-12-17) could be fully cancelled out by unrelated
+                // co-tenancy synergy bonuses (e.g. +23 from nearby taquería/estética/ferretería),
+                // which let a lot with a real same-brand competitor 333 m away still score 98%. A
+                // known direct competitor is at least as serious as this service's other hard
+                // blockers (flood risk, unresolved debts) and deserves the same "can't be bought
+                // back by bonuses" treatment.
                 var passed = establishments.Count == 0;
                 informationalChecks.Add(new ViabilityCheckDto
                 {
@@ -1108,11 +1112,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 });
                 if (!passed)
                 {
-                    scoreAdjustments.Add(new ScoreAdjustmentDto
-                    {
-                        Label = $"Canibalización: competencia directa de este giro a {establishments.Min(e => GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)):N0} m",
-                        Delta = -25
-                    });
+                    hardBlockers.Add($"competencia directa de este giro a {establishments.Min(e => GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)):N0} m");
                 }
                 nearbyCompetitors = establishments
                     .Select(e => new NearbyBusinessDto { Name = e.Name, DistanceMeters = (int)Math.Round(GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)), Lat = e.Lat, Lng = e.Lng })
