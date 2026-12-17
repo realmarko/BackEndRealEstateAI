@@ -461,6 +461,10 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         CancellationToken cancellationToken)
     {
         var checks = new List<ViabilityCheckDto>();
+        // Every graded (non pass/fail) adjustment behind the final Score — surfaced to the
+        // frontend (BusinessViabilityDto.ScoreAdjustments) as a transparent legend instead of a
+        // number nobody can trace back to a reason.
+        var scoreAdjustments = new List<ScoreAdjustmentDto>();
         // Checks that are shown to the visitor but never scored either way — today just the
         // "Tipo de vialidad" line added when a criterion doesn't care about road type but the
         // vialidad happens to be known anyway (pure FYI). Kept separate from `checks` so the
@@ -1088,11 +1092,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     }
                 }
 
-                // Informational only (added to informationalChecks, not checks) — shown so a
-                // reader can see whether there's already competition nearby, but it never affects
-                // the score: this is proximity, not a hard requirement the way frontage/lot size
-                // are, and the business decided real-world competitive dynamics aren't something
-                // this report should claim to score.
+                // Still shown in informationalChecks (not checks) so it never dilutes the plain
+                // pass/fail ratio below — but unlike before 2026-12-17, a real competitor now also
+                // costs real points via scoreAdjustments (flat -25, not graded by count: the
+                // decision to seed a lot with a direct competitor already this close is the same
+                // kind of mistake whether there's 1 or 3 of them).
                 var passed = establishments.Count == 0;
                 informationalChecks.Add(new ViabilityCheckDto
                 {
@@ -1102,6 +1106,14 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                         ? $"Sin competidores de este giro registrados dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
                         : $"{establishments.Count} competidor(es) de este giro dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
                 });
+                if (!passed)
+                {
+                    scoreAdjustments.Add(new ScoreAdjustmentDto
+                    {
+                        Label = $"Canibalización: competencia directa de este giro a {establishments.Min(e => GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)):N0} m",
+                        Delta = -25
+                    });
+                }
                 nearbyCompetitors = establishments
                     .Select(e => new NearbyBusinessDto { Name = e.Name, DistanceMeters = (int)Math.Round(GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)), Lat = e.Lat, Lng = e.Lng })
                     .OrderBy(e => e.DistanceMeters)
@@ -1152,7 +1164,6 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // "fallback, never double-pay" pattern as the competitor check above. A lookup that finds
         // nothing is skipped silently (not scored either way) — same "don't fabricate an absence
         // we couldn't actually confirm" reasoning as every other check here, not a failure.
-        var synergyScoreAdjustment = 0;
         foreach (var rule in synergyRules.Where(r => r.EvaluatedGiroKey == criterion.Key))
         {
             var keywords = rule.NearbyGiroKeywords.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -1192,7 +1203,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             switch (rule.EffectType)
             {
                 case SynergyEffectType.Synergy:
-                    synergyScoreAdjustment += rule.ScoreDelta ?? 0;
+                    scoreAdjustments.Add(new ScoreAdjustmentDto { Label = $"Sinergia: {rule.NearbyGiroLabel} cercana", Delta = rule.ScoreDelta ?? 0 });
                     checks.Add(new ViabilityCheckDto
                     {
                         Label = $"Sinergia: {rule.NearbyGiroLabel}",
@@ -1204,7 +1215,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     // Forzado a negativo en código, no por convención del dato — un ScoreDelta
                     // sembrado o editado por un admin en positivo (la forma natural de escribir
                     // "penaliza 15 puntos" es 15, no -15) sigue restando, nunca sumando.
-                    synergyScoreAdjustment -= Math.Abs(rule.ScoreDelta ?? 0);
+                    scoreAdjustments.Add(new ScoreAdjustmentDto { Label = $"Canibalización: {rule.NearbyGiroLabel} cercana", Delta = -Math.Abs(rule.ScoreDelta ?? 0) });
                     checks.Add(new ViabilityCheckDto
                     {
                         Label = $"Canibalización: {rule.NearbyGiroLabel}",
@@ -1234,7 +1245,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // pass/fail ratio above — see BusinessSynergyRule's own doc comment for why (it's a
         // graded +/- signal, not a binary check). Clamped the same way the final Score is clamped
         // elsewhere in this service.
-        rawScore = Math.Clamp(rawScore + synergyScoreAdjustment, 0, 100);
+        rawScore = Math.Clamp(rawScore + scoreAdjustments.Sum(a => a.Delta), 0, 100);
         // The tighter cap wins when both apply (e.g. a río-adjacent lot that's also on an unpaved
         // street) — same list order (severe first) carries into ScoreCapReason below.
         var cappedSeverely = severeBlockers.Count > 0 && rawScore > SevereHardBlockerScoreCap;
@@ -1267,7 +1278,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             CompetitorsDataSource = competitorsDataSource,
             OportunidadPuntaje = oportunidadPuntaje,
             OportunidadConfianza = oportunidadConfianza,
-            OportunidadExplanation = oportunidadExplanation
+            OportunidadExplanation = oportunidadExplanation,
+            ScoreAdjustments = scoreAdjustments
         };
     }
 

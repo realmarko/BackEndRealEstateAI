@@ -93,6 +93,19 @@ public class BusinessViabilityDto
     public double? OportunidadPuntaje { get; set; }
     public double? OportunidadConfianza { get; set; }
     public string? OportunidadExplanation { get; set; }
+
+    // The graded (non pass/fail) adjustments behind the gap between the raw Checks pass ratio and
+    // Score — co-tenancy synergy/canibalización (BusinessSynergyRule) and the same-giro direct
+    // competitor penalty, all additive and applied before any hard-blocker cap. Shown to the
+    // reader as a transparent "where did this number come from" legend, not just asserted.
+    public List<ScoreAdjustmentDto> ScoreAdjustments { get; set; } = new();
+}
+
+public class ScoreAdjustmentDto
+{
+    public string Label { get; set; } = string.Empty;
+    // Positive (synergy) or negative (canibalización/competencia directa) percentage points.
+    public int Delta { get; set; }
 }
 
 // A named, real establishment near the point — either a same-category competitor

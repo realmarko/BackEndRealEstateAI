@@ -345,6 +345,19 @@ public class ViabilityReportPdfService : IViabilityReportPdfService
                     col.Item().PaddingLeft(8).Text($"{competitor.Name} — {competitor.DistanceMeters:N0} m").FontSize(8).FontColor(Colors.Grey.Darken2);
                 }
             }
+
+            // Same legend as the web report's own "Ajustes al puntaje" — without it the PDF shows
+            // a score that no longer matches the plain pass/fail ratio above with nothing to
+            // explain the gap.
+            if (business.ScoreAdjustments.Count > 0)
+            {
+                col.Item().PaddingTop(6).Text("Ajustes al puntaje:").FontSize(8).SemiBold().FontColor(Colors.Grey.Darken2);
+                foreach (var adjustment in business.ScoreAdjustments)
+                {
+                    var adjustmentColor = adjustment.Delta >= 0 ? "#15803d" : "#b91c1c";
+                    col.Item().PaddingLeft(8).Text($"{(adjustment.Delta > 0 ? "+" : "")}{adjustment.Delta} {adjustment.Label}").FontSize(8).FontColor(adjustmentColor);
+                }
+            }
         });
     }
 }
