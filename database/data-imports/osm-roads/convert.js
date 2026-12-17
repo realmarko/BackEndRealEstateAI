@@ -99,6 +99,15 @@ function sqlString(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
+// COPY TEXT format's own escaping (distinct from SQL string literals above): backslash, tab,
+// newline and carriage return each need a backslash escape, and a NULL value is the literal
+// two-character token \N instead of an empty string. Street names are plain text so this almost
+// never bites, but a few OSM entries do contain a literal tab/newline in the raw data.
+function copyText(value) {
+  if (value === null || value === undefined) return "\\N";
+  return String(value).replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+}
+
 // OSM coordinates are already WGS84 (confirmed via the .prj file, same as
 // ../osm-water-railways/) — no reprojection needed here, unlike the municipio polygons above.
 function ringToWkt(ring) {
@@ -148,6 +157,17 @@ async function main() {
   lines.push("DELETE FROM road_network_segments;");
   lines.push("");
 
+  // COPY FROM STDIN, not one INSERT per row (32k+ of them here) — found 2026-12-17: against the
+  // real RDS instance (not local), running 32k individual round-trip INSERTs over the network
+  // took long enough that the connection got dropped partway through ("server closed the
+  // connection unexpectedly") on more than one attempt, at a different row each time — pointing at
+  // total duration, not any particular row's data. A single COPY stream finishes in seconds
+  // instead of minutes, which sidesteps the problem rather than chasing its exact cause (some
+  // network path's connection-duration limit, unrelated to this data). The geometry column's text
+  // input accepts EWKT directly ("SRID=4326;LINESTRING(...)"), so no ST_GeomFromText() wrapper is
+  // needed in COPY's TEXT format — unlike the VALUES(...) form this replaced.
+  lines.push("COPY road_network_segments (name, classification, path) FROM stdin;");
+
   console.log("Converting gis_osm_roads_free_1...");
   const source = await shapefile.open(
     path.join(__dirname, "gis_osm_roads_free_1.shp"),
@@ -170,11 +190,10 @@ async function main() {
     byClassification[classification]++;
     const wkt = geometryToWkt(f.geometry);
     lines.push(
-      `INSERT INTO road_network_segments (name, classification, path) VALUES (` +
-        `${sqlString(f.properties.name)}, ${sqlString(classification)}, ` +
-        `ST_SetSRID(ST_GeomFromText(${sqlString(wkt)}), 4326));`
+      `${copyText(f.properties.name)}\t${copyText(classification)}\tSRID=4326;${wkt}`
     );
   }
+  lines.push("\\.");
   console.log(`  gis_osm_roads_free_1: ${total} features total, ${kept} inside Puebla/Tlaxcala/Querétaro`);
   console.log(`    Avenida/carretera principal: ${byClassification["Avenida/carretera principal"]}`);
   console.log(`    Avenida secundaria: ${byClassification["Avenida secundaria"]}`);
