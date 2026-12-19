@@ -485,6 +485,12 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // well every other check did. Only set when the value is actually KNOWN and fails — a
         // missing value is a "no se pudo evaluar" row (see below), not a failure.
         var sizeDisqualifiers = new List<string>();
+        // Same "forced to exactly 0" treatment as sizeDisqualifiers, for a different reason: a
+        // direct same-giro/same-chain competitor already inside the exclusion radius (see below,
+        // CompetitorExclusionRadiusMeters) — not merely capped (tried 2026-12-17, then rejected:
+        // a cap could still be read as "still worth a look", which isn't the point when there's
+        // already a known competitor this close).
+        var competitorDisqualifiers = new List<string>();
 
         // Every criterion has a real MinFrontageMeters/MinLotSizeSqm (non-nullable), so these two
         // always apply — unlike e.g. PrefersCornerLot, there's no "this business type doesn't
@@ -1093,14 +1099,12 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 }
 
                 // Still shown in informationalChecks (not checks) so it never dilutes the plain
-                // pass/fail ratio below. A real competitor also caps the score outright via
-                // hardBlockers (HardBlockerScoreCap) rather than only subtracting points — a flat
-                // subtraction tried first (2026-12-17) could be fully cancelled out by unrelated
-                // co-tenancy synergy bonuses (e.g. +23 from nearby taquería/estética/ferretería),
-                // which let a lot with a real same-brand competitor 333 m away still score 98%. A
-                // known direct competitor is at least as serious as this service's other hard
-                // blockers (flood risk, unresolved debts) and deserves the same "can't be bought
-                // back by bonuses" treatment.
+                // pass/fail ratio below. A real competitor disqualifies the giro outright
+                // (competitorDisqualifiers, forces Score to 0) rather than only subtracting points
+                // or capping — a flat subtraction tried first (2026-12-17), then a cap tried right
+                // after, could both still leave a lot with a real same-brand competitor a short
+                // walk away looking "worth a look" (98%, then 45%). The user's call 2026-12-18: a
+                // known direct competitor this close rules the giro out for this lot, period.
                 var passed = establishments.Count == 0;
                 informationalChecks.Add(new ViabilityCheckDto
                 {
@@ -1112,7 +1116,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 });
                 if (!passed)
                 {
-                    hardBlockers.Add($"competencia directa de este giro a {establishments.Min(e => GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)):N0} m");
+                    competitorDisqualifiers.Add($"competencia directa de este giro a {establishments.Min(e => GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)):N0} m");
                 }
                 nearbyCompetitors = establishments
                     .Select(e => new NearbyBusinessDto { Name = e.Name, DistanceMeters = (int)Math.Round(GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)), Lat = e.Lat, Lng = e.Lng })
@@ -1250,7 +1254,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // street) — same list order (severe first) carries into ScoreCapReason below.
         var cappedSeverely = severeBlockers.Count > 0 && rawScore > SevereHardBlockerScoreCap;
         var capped = !cappedSeverely && hardBlockers.Count > 0 && rawScore > HardBlockerScoreCap;
-        var disqualified = sizeDisqualifiers.Count > 0;
+        var disqualified = sizeDisqualifiers.Count > 0 || competitorDisqualifiers.Count > 0;
         var allBlockers = severeBlockers.Concat(hardBlockers).ToList();
 
         // Null together when the admin hasn't recomputed this giro yet — see
@@ -1271,7 +1275,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             DisplayName = criterion.DisplayName,
             Score = disqualified ? 0 : (cappedSeverely ? SevereHardBlockerScoreCap : (capped ? HardBlockerScoreCap : rawScore)),
             ScoreCapReason = disqualified
-                ? $"No cumple el mínimo requerido: {string.Join("; ", sizeDisqualifiers)}."
+                ? (sizeDisqualifiers.Count > 0 && competitorDisqualifiers.Count > 0
+                    ? $"No cumple el mínimo requerido: {string.Join("; ", sizeDisqualifiers)}. Además, ya existe competencia directa de este giro: {string.Join("; ", competitorDisqualifiers)}."
+                    : sizeDisqualifiers.Count > 0
+                        ? $"No cumple el mínimo requerido: {string.Join("; ", sizeDisqualifiers)}."
+                        : $"Descartado por competencia directa de este giro: {string.Join("; ", competitorDisqualifiers)}.")
                 : ((cappedSeverely || capped) ? $"Limitado por: {string.Join("; ", allBlockers)}." : null),
             Checks = checks.Concat(informationalChecks).ToList(),
             NearbyCompetitors = nearbyCompetitors,
