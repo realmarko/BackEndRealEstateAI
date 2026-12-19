@@ -83,11 +83,18 @@ public class GeomarketingController : ControllerBase
         ["farmacia"] = "pharmacy",
         ["gimnasio"] = "gym",
         ["oxxo"] = "convenience_store",
-        ["gasolinera"] = "gas_station",
-        // "convenience_store", no "grocery_or_supermarket" — 3B es el mismo formato de tienda de
-        // conveniencia que OXXO (ver map-view.component.ts), y este Places type-only lookup mide
-        // saturación de la categoría general, igual que ya hace oxxo arriba.
-        ["tienda 3b"] = "convenience_store"
+        ["gasolinera"] = "gas_station"
+    };
+
+    // searchTerm values that name one specific chain rather than a generic Places "type" —
+    // these go through a text search (SearchNearbyAsync, matched by name) instead of
+    // PlacesCountTypes' type-only lookup. "tienda 3b" was wrongly in PlacesCountTypes pointing at
+    // the generic "convenience_store" type (found 2026-12-19: a listing showed "15 Tiendas 3B en
+    // 0.5 km" when DENUE/the viability report's own text-search check found at most 1 — the type
+    // lookup was counting every convenience store nearby, OXXO included, not just Tiendas 3B).
+    private static readonly HashSet<string> PlacesCountTextSearchTerms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "tienda 3b"
     };
 
     private static readonly GeoJsonWriter GeoJsonWriter = new();
@@ -228,7 +235,8 @@ public class GeomarketingController : ControllerBase
         [FromQuery] int radiusMeters,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(searchTerm) || !PlacesCountTypes.TryGetValue(searchTerm, out var placeType))
+        var isTextSearchTerm = !string.IsNullOrWhiteSpace(searchTerm) && PlacesCountTextSearchTerms.Contains(searchTerm);
+        if (string.IsNullOrWhiteSpace(searchTerm) || (!isTextSearchTerm && !PlacesCountTypes.TryGetValue(searchTerm, out var placeType)))
             return BadRequest(new { message = "searchTerm is not a supported business category." });
 
         var latLngError = GeoValidation.ValidateLatLng(lat, lng);
@@ -239,8 +247,10 @@ public class GeomarketingController : ControllerBase
 
         try
         {
-            var results = await _placesService.SearchNearbyByTypeAsync(placeType, lat, lng, radiusMeters, cancellationToken);
-            return Ok(new BusinessDensityDto { Count = results.Count });
+            var count = isTextSearchTerm
+                ? (await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).Count
+                : (await _placesService.SearchNearbyByTypeAsync(PlacesCountTypes[searchTerm], lat, lng, radiusMeters, cancellationToken)).Count;
+            return Ok(new BusinessDensityDto { Count = count });
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
