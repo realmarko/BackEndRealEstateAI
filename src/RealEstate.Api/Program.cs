@@ -1,4 +1,5 @@
 using System.Text;
+using Amazon.ElasticBeanstalk;
 using Amazon.Extensions.NETCore.Setup;
 using Amazon.S3;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -52,6 +53,11 @@ builder.Services.AddAWSService<IAmazonS3>();
 builder.Services.AddScoped<IS3UploadService, S3UploadService>();
 builder.Services.AddScoped<IImageProcessingService, ImageProcessingService>();
 builder.Services.AddScoped<IPhotoUploadService, PhotoUploadService>();
+
+// ---- AWS Elastic Beanstalk (admin feature-flags page) ----
+builder.Services.Configure<ElasticBeanstalkOptions>(builder.Configuration.GetSection("ElasticBeanstalk"));
+builder.Services.AddAWSService<IAmazonElasticBeanstalk>();
+builder.Services.AddScoped<IEbFeatureFlagsService, EbFeatureFlagsService>();
 
 // Shared by ListingsController (batched) and InquiriesController (single-owner) — see
 // OwnerAgentLookupService for why this isn't a per-controller query.
