@@ -61,6 +61,16 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     // type, not just a point against one of many equally-weighted checks — capping the score
     // keeps a property with one serious blocker from still reading as "90% viable" just because
     // its lot dimensions happen to be generous.
+    // Hard cap on Places (New) fallback calls per single AnalyzeAsync run — the real cost
+    // multiplier isn't missing caching, it's fan-out: every criterion in the catalog gets scored
+    // on every lot analysis, and each one can trigger up to 2 Places calls (competitor + synergy,
+    // both below) whenever DENUE has a gap for that giro at that spot. In a poorly DENUE-covered
+    // area a handful of lot analyses can silently turn into dozens of billed calls. Once the
+    // budget is spent, remaining criteria just skip the Places fallback for the rest of this
+    // analysis (DENUE's own answer, usually "nothing found", still stands) rather than disabling
+    // it mid-catalog in an order-dependent way that's hard to reason about.
+    private const int MaxPlacesCallsPerAnalysis = 10;
+
     private const int HardBlockerScoreCap = 45;
 
     // User-specified (2026-12-15): must land clearly below the 15% "No viable" threshold, for
@@ -336,11 +346,14 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             RouteConnectivityDataUnavailable = routeConnectivityDataUnavailable
         };
 
+        // Shared across every criterion scored below (not reset per-criterion) — see
+        // MaxPlacesCallsPerAnalysis's own comment for why the budget is per-analysis, not per-giro.
+        var placesCallBudget = new PlacesCallBudget(MaxPlacesCallsPerAnalysis);
         foreach (var criterion in criteria)
         {
             result.Businesses.Add(await ScoreBusinessAsync(
                 criterion, lat, lng, lot, population, effectivePopulation, catchmentBarrierFraction, trafficCondition?.Level, nearbyTrafficCountStation is not null,
-                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, cancellationToken));
+                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, placesCallBudget, cancellationToken));
         }
 
         return result;
@@ -458,6 +471,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         double vialidadWeight,
         NearbyWaterFeature? nearestWater,
         List<BusinessSynergyRule> synergyRules,
+        PlacesCallBudget placesCallBudget,
         CancellationToken cancellationToken)
     {
         var checks = new List<ViabilityCheckDto>();
@@ -1085,16 +1099,30 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 // all yet. Only tried when DENUE found literally nothing: never doubles the call
                 // (and its cost) for the common case where DENUE already answered, and never
                 // risks duplicate/mismatched entries from merging two sources.
+                // Tracks specifically "we wanted to check Places but the per-analysis budget was
+                // already spent" — distinct from "DENUE already found something" (establishments.Count
+                // > 0, never even tries Places) and from a genuine empty Places result. Needed so an
+                // unchecked giro reports "no se pudo evaluar" below instead of a false "sin
+                // competidores", which would silently clear a hard disqualifier (competitorDisqualifiers,
+                // forces Score to 0) for a competitor we simply never looked for.
+                var placesSkippedByBudget = false;
                 if (establishments.Count == 0)
                 {
-                    try
+                    if (placesCallBudget.TryConsume())
                     {
-                        establishments = await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken);
-                        if (establishments.Count > 0) competitorsDataSource = "google_places";
+                        try
+                        {
+                            establishments = await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken);
+                            if (establishments.Count > 0) competitorsDataSource = "google_places";
+                        }
+                        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+                        {
+                            _logger.LogWarning(ex, "Google Places competitor fallback failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
+                        }
                     }
-                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+                    else
                     {
-                        _logger.LogWarning(ex, "Google Places competitor fallback failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
+                        placesSkippedByBudget = true;
                     }
                 }
 
@@ -1109,12 +1137,14 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 informationalChecks.Add(new ViabilityCheckDto
                 {
                     Label = "Competencia directa",
-                    Passed = passed,
-                    Detail = passed
-                        ? $"Sin competidores de este giro registrados dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
-                        : $"{establishments.Count} competidor(es) de este giro dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
+                    Passed = placesSkippedByBudget ? null : passed,
+                    Detail = placesSkippedByBudget
+                        ? "No se pudo evaluar: se alcanzó el límite de consultas externas para este análisis."
+                        : passed
+                            ? $"Sin competidores de este giro registrados dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
+                            : $"{establishments.Count} competidor(es) de este giro dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
                 });
-                if (!passed)
+                if (!passed && !placesSkippedByBudget)
                 {
                     competitorDisqualifiers.Add($"competencia directa de este giro a {establishments.Min(e => GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)):N0} m");
                 }
@@ -1189,7 +1219,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     _logger.LogWarning(ex, "DENUE synergy lookup failed for rule {RuleId}, keyword {Keyword} at {Lat},{Lng}", rule.Id, keyword, lat, lng);
                 }
             }
-            if (nearbyCount == 0)
+            if (nearbyCount == 0 && placesCallBudget.TryConsume())
             {
                 try
                 {
@@ -1311,4 +1341,20 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         VialidadType.Privada => "calle privada",
         _ => "vialidad"
     };
+}
+
+// One instance per AnalyzeAsync call, shared by every criterion's ScoreBusinessAsync — see
+// ViabilityAnalysisService.MaxPlacesCallsPerAnalysis for why. Not thread-safe by design: the
+// criteria loop that shares one instance awaits each ScoreBusinessAsync call in sequence, never
+// in parallel.
+public sealed class PlacesCallBudget(int maxCalls)
+{
+    private int _remaining = maxCalls;
+
+    public bool TryConsume()
+    {
+        if (_remaining <= 0) return false;
+        _remaining--;
+        return true;
+    }
 }

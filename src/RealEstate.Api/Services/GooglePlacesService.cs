@@ -51,7 +51,26 @@ public class GooglePlacesService : IGooglePlacesService
     // did, traced to this exact gap: routine deploys/restarts wiping the cache clean). 30 days, not
     // 24h (bumped the same day, user's own call) — this data doesn't move on a daily cadence either.
     private static readonly TimeSpan CacheDuration = TimeSpan.FromDays(30);
-    private const int CoordinatePrecision = 3;
+
+    // Widened from 3 to 2 decimal degrees (~111m grid cell -> ~1.1km) 2026-12-19 so two lot
+    // analyses a block apart (same colonia, same giro, same radius) share a cache entry instead of
+    // each paying for its own fresh call. Safe only because the Google query itself is now
+    // centered on the ROUNDED point (not the caller's exact one) with its radius padded by
+    // GridPaddingMeters below, and every caller re-filters the raw result by its OWN exact
+    // distance after reading from cache (see Fetch* methods) — a cached entry is never handed back
+    // pre-filtered around some other caller's point. Before this, FetchAsync baked an
+    // exact-distance cut into the cached value using whichever caller's coordinates happened to
+    // trigger the cache miss, which would have made this widening silently wrong for every other
+    // caller sharing that cell.
+    private const int CoordinatePrecision = 2;
+
+    // Must cover the worst-case distance from any point inside a CoordinatePrecision grid cell to
+    // its rounded center: half of 0.01° is ~556 m in latitude and, at Mexico's latitudes (~19-25°
+    // N), a bit less in longitude — ~800 m covers the diagonal with margin. Added to the radius
+    // sent to Google (never to the exact post-filter below) so the search area the cache entry was
+    // built from fully contains every real caller's true radius, regardless of where in the cell
+    // that caller's actual point sits.
+    private const int GridPaddingMeters = 800;
 
     private readonly HttpClient _http;
     private readonly GoogleMapsOptions _options;
@@ -71,31 +90,61 @@ public class GooglePlacesService : IGooglePlacesService
         // miss-then-disable window silently resolve. Checking here guarantees no network call and
         // a consistent empty result regardless of cache state while the flag is off.
         if (!_options.PlacesApiEnabled) return Task.FromResult(new List<DenueEstablishment>());
+        return SearchNearbyCoreAsync(query, lat, lng, radiusMeters, cancellationToken);
+    }
 
-        var cacheKey = $"places:{query.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
-        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchAsync(query, lat, lng, radiusMeters, cancellationToken), cancellationToken);
+    private async Task<List<DenueEstablishment>> SearchNearbyCoreAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    {
+        var roundedLat = Math.Round(lat, CoordinatePrecision);
+        var roundedLng = Math.Round(lng, CoordinatePrecision);
+        var cacheKey = $"places:{query.ToLowerInvariant()}:{roundedLat}:{roundedLng}:{radiusMeters}";
+        // Raw candidates from the shared cache entry, centered on the rounded point with a padded
+        // radius — never pre-filtered to any one caller's exact distance (see CoordinatePrecision's
+        // own comment). Every caller, cache hit or miss, re-filters by its own true distance below.
+        var candidates = await _cache.GetOrCreateAsync(cacheKey, CacheDuration,
+            () => FetchAsync(query, roundedLat, roundedLng, radiusMeters + GridPaddingMeters, cancellationToken), cancellationToken);
+        return candidates.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters).ToList();
     }
 
     public Task<List<NearbyPlace>> SearchNearbyWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
         if (!_options.PlacesApiEnabled) return Task.FromResult(new List<NearbyPlace>());
+        return SearchNearbyWithDetailsCoreAsync(query, lat, lng, radiusMeters, cancellationToken);
+    }
 
+    private async Task<List<NearbyPlace>> SearchNearbyWithDetailsCoreAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    {
+        var roundedLat = Math.Round(lat, CoordinatePrecision);
+        var roundedLng = Math.Round(lng, CoordinatePrecision);
         // Own cache namespace ("places-details:") — same coordinates/query/radius as SearchNearbyAsync
         // would collide on the same key despite the two returning different shapes/fields.
-        var cacheKey = $"places-details:{query.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
-        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchWithDetailsAsync(query, lat, lng, radiusMeters, cancellationToken), cancellationToken);
+        var cacheKey = $"places-details:{query.ToLowerInvariant()}:{roundedLat}:{roundedLng}:{radiusMeters}";
+        var candidates = await _cache.GetOrCreateAsync(cacheKey, CacheDuration,
+            () => FetchWithDetailsAsync(query, roundedLat, roundedLng, radiusMeters + GridPaddingMeters, cancellationToken), cancellationToken);
+        return candidates.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters).ToList();
     }
 
     public Task<List<DenueEstablishment>> SearchNearbyByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
         if (!_options.PlacesApiEnabled) return Task.FromResult(new List<DenueEstablishment>());
-
-        // Own namespace ("places-type:") — a type-only lookup and a text query can legitimately
-        // share the same coordinates/radius while meaning something different.
-        var cacheKey = $"places-type:{placeType}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
-        return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchByTypeAsync(placeType, lat, lng, radiusMeters, cancellationToken), cancellationToken);
+        return SearchNearbyByTypeCoreAsync(placeType, lat, lng, radiusMeters, cancellationToken);
     }
 
+    private async Task<List<DenueEstablishment>> SearchNearbyByTypeCoreAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    {
+        var roundedLat = Math.Round(lat, CoordinatePrecision);
+        var roundedLng = Math.Round(lng, CoordinatePrecision);
+        // Own namespace ("places-type:") — a type-only lookup and a text query can legitimately
+        // share the same coordinates/radius while meaning something different.
+        var cacheKey = $"places-type:{placeType}:{roundedLat}:{roundedLng}:{radiusMeters}";
+        var candidates = await _cache.GetOrCreateAsync(cacheKey, CacheDuration,
+            () => FetchByTypeAsync(placeType, roundedLat, roundedLng, radiusMeters + GridPaddingMeters, cancellationToken), cancellationToken);
+        return candidates.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters).ToList();
+    }
+
+    // lat/lng/radiusMeters here are already the CACHE-GRID values (rounded center, radius padded
+    // by GridPaddingMeters) that SearchNearbyCoreAsync builds — never a real caller's exact point —
+    // since this result is shared via cache across every caller in that grid cell.
     private async Task<List<DenueEstablishment>> FetchAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
     {
         var body = new
@@ -149,10 +198,10 @@ public class GooglePlacesService : IGooglePlacesService
             var placeLat = latEl.GetDouble();
             var placeLng = lngEl.GetDouble();
             // Text Search's locationBias is a soft ranking preference, not a hard radius filter —
-            // confirmed live, 2026-12-01: it returned branches over 2 km away for a 500 m search,
-            // which would have wrongly zeroed a business's score over "competition" nowhere near
-            // it. Same "prefilter, then cut by exact distance" discipline as every other radius
-            // search in this codebase (see GeoFactory.ApproxDegreeDelta's own comment).
+            // confirmed live, 2026-12-01: it returned branches over 2 km away for a 500 m search.
+            // This is only a prefilter against the (already padded) grid-cell radius above — the
+            // real per-caller cut against its own true radius happens in SearchNearbyCoreAsync,
+            // after this cached list comes back.
             if (GeoFactory.DistanceMeters(lat, lng, placeLat, placeLng) > radiusMeters) continue;
 
             results.Add(new DenueEstablishment(name, null, null, placeLat, placeLng));
@@ -180,6 +229,8 @@ public class GooglePlacesService : IGooglePlacesService
             .ToList();
     }
 
+    // Same grid-cell caveat as FetchAsync above — lat/lng/radiusMeters are the rounded, padded
+    // cache-grid values, not a real caller's exact point.
     private async Task<List<NearbyPlace>> FetchWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
     {
         var body = new
@@ -228,8 +279,8 @@ public class GooglePlacesService : IGooglePlacesService
 
             var placeLat = latEl.GetDouble();
             var placeLng = lngEl.GetDouble();
-            // Same prefilter-then-exact-distance discipline as FetchAsync above — locationBias is a
-            // soft ranking preference, not a hard radius filter.
+            // Prefilter against the padded grid-cell radius only — SearchNearbyWithDetailsCoreAsync
+            // applies the real per-caller cut afterward, same as FetchAsync above.
             if (GeoFactory.DistanceMeters(lat, lng, placeLat, placeLng) > radiusMeters) continue;
 
             var address = place.TryGetProperty("formattedAddress", out var addressEl) ? addressEl.GetString() : null;
@@ -242,6 +293,10 @@ public class GooglePlacesService : IGooglePlacesService
         return DeduplicateByLocation(results, r => r.Lat, r => r.Lng, r => r.Name);
     }
 
+    // Same grid-cell caveat as FetchAsync above — lat/lng/radiusMeters are the rounded, padded
+    // cache-grid values. locationRestriction is a hard filter on Google's side, but only against
+    // that padded circle; SearchNearbyByTypeCoreAsync still re-cuts by each real caller's own
+    // exact radius after reading this cached (possibly shared) result.
     private async Task<List<DenueEstablishment>> FetchByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
     {
         var body = new
@@ -289,8 +344,8 @@ public class GooglePlacesService : IGooglePlacesService
                 continue;
 
             // locationRestriction (unlike searchText's locationBias) is a hard filter already
-            // enforced server-side by Google — no need for FetchAsync's own prefilter-then-exact-
-            // distance re-check here.
+            // enforced server-side by Google against the padded grid-cell circle — no extra
+            // prefilter needed here; SearchNearbyByTypeCoreAsync does the real per-caller cut.
             results.Add(new DenueEstablishment(name, null, null, latEl.GetDouble(), lngEl.GetDouble()));
         }
         return DeduplicateByLocation(results, r => r.Lat, r => r.Lng, r => r.Name);
