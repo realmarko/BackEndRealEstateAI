@@ -31,4 +31,11 @@ public class GoogleMapsOptions
     // at all). Text Search is billed per call (own budget alert needed in Google Cloud once set),
     // same reasoning as RoutesApiKey — GooglePlacesService's own cache bounds call volume.
     public string PlacesApiKey { get; set; } = "CHANGE_ME_GOOGLE_PLACES_API_KEY";
+
+    // Kill switch for Places API (New) only — the other three keys above are untouched. Set
+    // GoogleMaps__PlacesApiEnabled=true as an EBS environment property to turn calls to
+    // places.googleapis.com back on, with no redeploy needed (EBS env var changes restart the app
+    // but don't need a new build). Defaults to false (fail-closed, user's own call) — if the env
+    // var is missing or removed, the service stays off rather than silently resuming a billed call.
+    public bool PlacesApiEnabled { get; set; } = false;
 }

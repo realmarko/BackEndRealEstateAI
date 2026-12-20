@@ -66,12 +66,20 @@ public class GooglePlacesService : IGooglePlacesService
 
     public Task<List<DenueEstablishment>> SearchNearbyAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
+        // Kill switch checked before the cache lookup, not inside FetchAsync — GetOrCreateAsync
+        // only calls FetchAsync on a cache miss, so checking inside it would still let a cached
+        // miss-then-disable window silently resolve. Checking here guarantees no network call and
+        // a consistent empty result regardless of cache state while the flag is off.
+        if (!_options.PlacesApiEnabled) return Task.FromResult(new List<DenueEstablishment>());
+
         var cacheKey = $"places:{query.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
         return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchAsync(query, lat, lng, radiusMeters, cancellationToken), cancellationToken);
     }
 
     public Task<List<NearbyPlace>> SearchNearbyWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
+        if (!_options.PlacesApiEnabled) return Task.FromResult(new List<NearbyPlace>());
+
         // Own cache namespace ("places-details:") — same coordinates/query/radius as SearchNearbyAsync
         // would collide on the same key despite the two returning different shapes/fields.
         var cacheKey = $"places-details:{query.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
@@ -80,6 +88,8 @@ public class GooglePlacesService : IGooglePlacesService
 
     public Task<List<DenueEstablishment>> SearchNearbyByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
+        if (!_options.PlacesApiEnabled) return Task.FromResult(new List<DenueEstablishment>());
+
         // Own namespace ("places-type:") — a type-only lookup and a text query can legitimately
         // share the same coordinates/radius while meaning something different.
         var cacheKey = $"places-type:{placeType}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
