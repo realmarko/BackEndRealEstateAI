@@ -961,6 +961,20 @@ public class ListingsController : ControllerBase
             .Select(l => l.Id)
             .ToListAsync();
 
+        // The query above only ever recomputes eligible listings — a listing that just became
+        // ineligible (e.g. a house edited to mention "fraccionamiento", or no longer Active) is
+        // silently skipped, leaving its old ListingViabilityMatch rows in place forever unless
+        // it happens to be edited again. Purge those stale rows for every *in*eligible listing
+        // up front, synchronously (pure DB delete, no external calls, so no need to run it in the
+        // background like the recompute below).
+        await _db.ListingViabilityMatches
+            .Where(m => _db.Listings.Any(l => l.Id == m.ListingId
+                && (l.Status != ListingStatus.Active
+                    || !ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
+                    || (CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
+                        && (EF.Functions.ILike(l.Title, "%fraccionamiento%") || EF.Functions.ILike(l.Description, "%fraccionamiento%"))))))
+            .ExecuteDeleteAsync();
+
         _ = Task.Run(async () =>
         {
             using var scope = _scopeFactory.CreateScope();
