@@ -74,7 +74,8 @@ builder.Services.AddScoped<IFactSheetBuilderService, FactSheetBuilderService>();
 // Used by FactSheetBuilderService to pull listing photos (S3 URLs) into the fact-sheet PDF —
 // short timeout since it's a best-effort embellishment, not something the caller's own success
 // should ever wait long on or fail over.
-builder.Services.AddHttpClient("FactSheetPhotos", client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddHttpClient("FactSheetPhotos", client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddExternalApiResilience();
 
 // ---- Leads (anonymous "sell your land" submissions — see LeadsController) ----
 builder.Services.Configure<LeadsOptions>(builder.Configuration.GetSection("Leads"));
@@ -89,7 +90,8 @@ builder.Services.AddScoped<IGoogleTokenValidator, GoogleTokenValidator>();
 // ---- Facebook Login (access token verified against Graph API in AuthController.Facebook) ----
 builder.Services.Configure<FacebookOptions>(builder.Configuration.GetSection("Facebook"));
 builder.Services.AddHttpClient<IFacebookTokenValidator, FacebookTokenValidator>(
-    client => client.Timeout = TimeSpan.FromSeconds(5));
+    client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddExternalApiResilience();
 
 // Backs DenueService/GooglePlacesService's own caches with Postgres, not just IMemoryCache — found
 // 2026-12-09 that an in-memory-only cache in front of a billed API (Google Places) gets wiped by
@@ -101,13 +103,15 @@ builder.Services.Configure<DenueOptions>(builder.Configuration.GetSection("Inegi
 // 5s, not the default 100s or the 10s first tried: the map fires this on every click with no
 // debounce, and DENUE is best-effort (Places is the guaranteed fallback), so a slow/unreachable
 // DENUE should not make every click feel stuck for long.
-builder.Services.AddHttpClient<IDenueService, DenueService>(client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddHttpClient<IDenueService, DenueService>(client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddExternalApiResilience();
 builder.Services.AddScoped<IPopulationDensityService, PopulationDensityService>();
 builder.Services.AddScoped<IEvaluacionCadenasService, EvaluacionCadenasService>();
 builder.Services.AddScoped<IPoiProximityService, PoiProximityService>();
 // OpenStreetMap Overpass API — free, keyless lookup of real mapped major roads (autopista/vía
 // rápida/avenida principal) near a point, for the viability report's "nearby roads" check.
-builder.Services.AddHttpClient<IRoadNetworkService, OverpassRoadNetworkService>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient<IRoadNetworkService, OverpassRoadNetworkService>(client => client.Timeout = TimeSpan.FromSeconds(10))
+    .AddExternalApiResilience();
 builder.Services.AddScoped<IViabilityAnalysisService, ViabilityAnalysisService>();
 // /map's "potencial de plusvalía" layer — reuses IRoadNetworkService above, no extra HttpClient.
 builder.Services.AddScoped<IAppreciationPotentialService, AppreciationPotentialService>();
@@ -129,33 +133,40 @@ builder.Services.AddScoped<IResidentialAnalysisPdfService, ResidentialAnalysisPd
 // static map image in the viability-report PDF — see GoogleMapsOptions for why it has to be a
 // different key than the frontend's.
 builder.Services.Configure<GoogleMapsOptions>(builder.Configuration.GetSection("GoogleMaps"));
-builder.Services.AddHttpClient<IStaticMapService, StaticMapService>(client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddHttpClient<IStaticMapService, StaticMapService>(client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddExternalApiResilience();
 // Routes API with traffic awareness, for the viability analysis's road-congestion check — same
 // GoogleMapsOptions section (RoutesApiKey), its own HttpClient/timeout since this is a separate,
 // paid, per-request Google API.
-builder.Services.AddHttpClient<IGoogleTrafficService, GoogleTrafficService>(client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddHttpClient<IGoogleTrafficService, GoogleTrafficService>(client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddExternalApiResilience();
 // Places API (New) Text Search — competitor-search fallback for when DENUE has nothing (see
 // GoogleMapsOptions.PlacesApiKey and GooglePlacesService's own comments). Same GoogleMapsOptions
 // section, its own HttpClient/timeout since this is a separate, paid, per-request Google API.
-builder.Services.AddHttpClient<IGooglePlacesService, GooglePlacesService>(client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddHttpClient<IGooglePlacesService, GooglePlacesService>(client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddExternalApiResilience();
 
 // ---- Anthropic (Claude) — parses a pasted classified-ad text into structured listing fields
 // for /listings/new's autofill, see ListingDraftParsingService. 20s timeout: an LLM call is
 // slower than this app's other external lookups (Overpass/DENUE/Google), and this one blocks an
 // interactive "autofill" button click rather than a background best-effort fetch.
 builder.Services.Configure<AnthropicOptions>(builder.Configuration.GetSection("Anthropic"));
-builder.Services.AddHttpClient<IListingDraftParsingService, ListingDraftParsingService>(client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHttpClient<IListingDraftParsingService, ListingDraftParsingService>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .AddExternalApiResilience();
 // Same Anthropic call shape in the other direction — structured fields -> a drafted description,
 // see ListingDescriptionGenerationService. Same timeout reasoning as the parse-draft client above.
-builder.Services.AddHttpClient<IListingDescriptionGenerationService, ListingDescriptionGenerationService>(client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHttpClient<IListingDescriptionGenerationService, ListingDescriptionGenerationService>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .AddExternalApiResilience();
 // Natural-language map search (MapSearchParsingService) — same Anthropic call shape, but public/
 // anonymous (anyone browsing /map, not just a logged-in Owner), so see the "map-search-parse"
 // rate-limit policy below for the tighter per-IP budget that difference calls for.
-builder.Services.AddHttpClient<IMapSearchParsingService, MapSearchParsingService>(client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHttpClient<IMapSearchParsingService, MapSearchParsingService>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .AddExternalApiResilience();
 // Resolves a Google Maps link pasted in the same ad text into real coordinates (redirect
 // follow + Geocoding API fallback) — same GoogleMapsOptions section (GeocodingApiKey), runs
 // alongside the Anthropic call above in ListingsController.ParseDraft.
-builder.Services.AddHttpClient<IGoogleMapsLinkResolverService, GoogleMapsLinkResolverService>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient<IGoogleMapsLinkResolverService, GoogleMapsLinkResolverService>(client => client.Timeout = TimeSpan.FromSeconds(10))
+    .AddExternalApiResilience();
 
 // ---- Dev-only "Enviar a producción" admin button (ListingsController.SendToProd) — see
 // ProdSyncOptions for why TargetApiUrl is only ever set in dev's secrets. 60s timeout: a listing
@@ -213,10 +224,19 @@ builder.Services.AddSingleton(npgsqlDataSourceBuilder.Build());
 // EF Core's DbContext isn't safe for concurrent use from one instance. AddDbContextFactory also
 // registers the plain scoped ApplicationDbContext every other consumer already injects, so this
 // is additive, not a breaking change for them.
+// EnableRetryOnFailure: a transient network drop or failover against RDS (the exact shape of the
+// 2026-11-02 password-rotation outage) otherwise surfaces as an unhandled NpgsqlException/
+// DbUpdateException on whatever request happened to be mid-query when it hit — this retries a
+// handful of times with backoff before giving up, the same way the Npgsql docs recommend for any
+// cloud-hosted Postgres. Safe to combine with explicit transactions: EF's retrying execution
+// strategy re-runs the whole transaction, not just the last statement, so partial writes are not
+// a risk here.
 builder.Services.AddDbContextFactory<ApplicationDbContext>((sp, options) =>
-    options.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>(), npgsql => npgsql.UseNetTopologySuite()).UseSnakeCaseNamingConvention());
+    options.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>(), npgsql => npgsql.UseNetTopologySuite().EnableRetryOnFailure(3))
+           .UseSnakeCaseNamingConvention());
 builder.Services.AddDbContext<RealEstateDbContext>((sp, options) =>
-    options.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()).UseSnakeCaseNamingConvention());
+    options.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>(), npgsql => npgsql.EnableRetryOnFailure(3))
+           .UseSnakeCaseNamingConvention());
 
 // ---- Identity ----
 builder.Services

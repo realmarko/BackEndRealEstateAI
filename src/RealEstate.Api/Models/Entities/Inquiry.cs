@@ -24,6 +24,12 @@ public class Inquiry
     public bool IsRead { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    // Client-supplied "Idempotency-Key" header value (InquiriesController.Create) — lets a client
+    // retry on a timeout/connection drop without risking a duplicate inquiry (and a duplicate
+    // fact-sheet email) being created for the same submission. Null for older rows and for any
+    // client that doesn't send the header; the unique index below only applies where it's set.
+    public string? IdempotencyKey { get; set; }
+
     // Set only by ListingsController.ContactOwner — marks this as the one persisted trace of a
     // "contact the owner" message (the owner it was emailed to usually has no account/dashboard
     // here at all), so InquiriesController.Received routes it to Admins instead of/alongside the

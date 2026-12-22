@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using RealEstate.Api.Data;
 using RealEstate.Api.Extensions;
 using RealEstate.Api.Models.DTOs;
@@ -35,10 +36,21 @@ public class InquiriesController : ControllerBase
     // ContactOwner/LeadsController/etc. TryGetUserId() still links the inquiry to the sender's
     // account when they happen to be signed in (so it shows up in their own sent messages), but
     // SenderName/Email/Phone from the form are what the listing's agent actually sees either way.
+    // The Idempotency-Key header is optional — older/other clients that don't send one just get
+    // the old at-most-once-per-request behavior (no dedup, same as before this header existed).
     [EnableRateLimiting("contact")]
     [HttpPost]
-    public async Task<IActionResult> Create(InquiryCreateDto dto)
+    public async Task<IActionResult> Create(InquiryCreateDto dto, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey)
     {
+        // A client-side retry (timeout, dropped connection, double-tap) replaying the same key for
+        // a request that actually succeeded the first time: already saved, already (best-effort)
+        // emailed — nothing left to do, so this must NOT re-insert or re-send the fact-sheet email.
+        if (!string.IsNullOrEmpty(idempotencyKey) &&
+            await _db.Inquiries.AnyAsync(i => i.IdempotencyKey == idempotencyKey))
+        {
+            return NoContent();
+        }
+
         // Images/Owner aren't included here — only the qualifying-timeline branch below ever
         // needs them (for the fact-sheet PDF), and that's the minority of inquiries. See
         // SendFactSheetPdfAsync, which loads them itself only when it actually runs.
@@ -57,9 +69,21 @@ public class InquiriesController : ControllerBase
             Message = dto.Message,
             FundingMethod = dto.FundingMethod,
             Timeline = dto.Timeline,
-            HasAgent = dto.HasAgent
+            HasAgent = dto.HasAgent,
+            IdempotencyKey = string.IsNullOrEmpty(idempotencyKey) ? null : idempotencyKey
         });
-        await _db.SaveChangesAsync();
+
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (idempotencyKey is not null && IsUniqueViolation(ex))
+        {
+            // Lost a race to a concurrent request carrying the exact same key (two retries of the
+            // same client submission in flight together) — the other one's insert already won, so
+            // from this caller's point of view the submission still succeeded exactly once.
+            return NoContent();
+        }
 
         // Best-effort, same reasoning as NotifySavedSearchesAsync: the inquiry is already
         // saved, so a failure here must never turn into an error response for it. Only sent to
@@ -72,6 +96,12 @@ public class InquiriesController : ControllerBase
 
         return NoContent();
     }
+
+    // Postgres SQLSTATE 23505 (unique_violation) — EF/Npgsql wrap the real error inside
+    // DbUpdateException, so it has to be unwrapped to tell "duplicate key" apart from any other
+    // save failure (which should still throw and surface as a 500, not a silent 204).
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
     // Emails the sender the fact-sheet PDF (IFactSheetBuilderService) for the listing. The lead
     // has just identified themselves via the inquiry, which is why the owner's real email/contact

@@ -387,6 +387,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
                   .WithMany()
                   .HasForeignKey(i => i.SenderId)
                   .OnDelete(DeleteBehavior.SetNull);
+
+            // Partial unique index (only rows where a key was actually sent) — makes a retried
+            // POST with the same Idempotency-Key fail at the database with a unique-violation
+            // instead of silently inserting a second Inquiry row; see InquiriesController.Create.
+            entity.HasIndex(i => i.IdempotencyKey)
+                  .IsUnique()
+                  .HasFilter("idempotency_key IS NOT NULL");
         });
 
         builder.Entity<SavedSearch>(entity =>

@@ -538,7 +538,11 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        if (!await _refreshTokenService.TryClaimAsync(existing))
+        var user = await _userManager.FindByIdAsync(existing.UserId.ToString());
+        if (user is null) return Unauthorized();
+
+        var rotated = await _refreshTokenService.TryRotateAsync(existing.Id, user.Id, ClientIp());
+        if (rotated is null)
         {
             // Lost the atomic claim to a concurrent request for this exact token — the same
             // benign race as above, just caught a moment earlier (before RevokedAt had even been
@@ -547,19 +551,14 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        var user = await _userManager.FindByIdAsync(existing.UserId.ToString());
-        if (user is null) return Unauthorized();
-
         var roles = await _userManager.GetRolesAsync(user);
         var (token, expiresAt) = _tokenService.CreateToken(user, roles);
-        var (rawRefreshToken, newRefreshToken) = await _refreshTokenService.CreateAsync(user.Id, ClientIp());
-        await _refreshTokenService.LinkReplacementAsync(existing.Id, newRefreshToken.Id);
 
         return new AuthResponseDto
         {
             Token = token,
             ExpiresAt = expiresAt,
-            RefreshToken = rawRefreshToken,
+            RefreshToken = rotated.Value.rawToken,
             User = ToUserDto(user, roles)
         };
     }

@@ -2296,6 +2296,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("has_agent");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasColumnType("text")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<bool>("IsOwnerContactNotification")
                         .HasColumnType("boolean")
                         .HasColumnName("is_owner_contact_notification");
@@ -2337,6 +2341,11 @@ namespace RealEstate.Api.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_inquiries");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_inquiries_idempotency_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
 
                     b.HasIndex("ListingId")
                         .HasDatabaseName("ix_inquiries_listing_id");

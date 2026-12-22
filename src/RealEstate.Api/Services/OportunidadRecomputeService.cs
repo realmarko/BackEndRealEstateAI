@@ -283,12 +283,19 @@ public class OportunidadRecomputeService : IOportunidadRecomputeService
             // next resume reprocessed them (self-healing, but needless rework); one transaction means
             // either both happen or neither does.
             await using var batchDb = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-            await using var batchTransaction = await batchDb.Database.BeginTransactionAsync(cancellationToken);
             var cvegeosInBatch = rows.Select(r => r.Cvegeo).ToList();
-            await batchDb.OportunidadScores.Where(s => s.GiroKey == giro.Key && cvegeosInBatch.Contains(s.Cvegeo)).ExecuteDeleteAsync(cancellationToken);
-            await batchDb.OportunidadScores.AddRangeAsync(rows, cancellationToken);
-            await batchDb.SaveChangesAsync(cancellationToken);
-            await batchTransaction.CommitAsync(cancellationToken);
+            // A user-initiated transaction has to run inside the execution strategy, not just
+            // under it, now that EnableRetryOnFailure is on (Program.cs): the strategy needs to
+            // retry the delete+insert+commit as one unit on a transient failure, not just the
+            // first statement — see Microsoft's "Connection Resiliency" docs on this exact pitfall.
+            await batchDb.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var batchTransaction = await batchDb.Database.BeginTransactionAsync(cancellationToken);
+                await batchDb.OportunidadScores.Where(s => s.GiroKey == giro.Key && cvegeosInBatch.Contains(s.Cvegeo)).ExecuteDeleteAsync(cancellationToken);
+                await batchDb.OportunidadScores.AddRangeAsync(rows, cancellationToken);
+                await batchDb.SaveChangesAsync(cancellationToken);
+                await batchTransaction.CommitAsync(cancellationToken);
+            });
 
             doneCount += batch.Length;
             _logger.LogInformation("Oportunidad recompute: giro {Giro} batch persisted, {Done}/{Total} AGEBs", giro.Key, doneCount, points.Count);

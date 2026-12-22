@@ -178,6 +178,15 @@ public class ListingsController : ControllerBase
     {
         var isAuthenticated = User.IsAuthenticated();
         var query = _db.Listings
+            // Read-only: this result is never saved back, so there's no reason to pay for change
+            // tracking on every row of the app's highest-traffic endpoint.
+            .AsNoTracking()
+            // Two collection navigations (Images, ViabilityMatches) in the same Include chain is
+            // EF's classic cartesian-explosion trap: without AsSplitQuery, a single SQL query JOINs
+            // both, so one page of listings comes back as #listings × #images × #viabilityMatches
+            // rows — a 20-row page with 5 photos and 3 matches each ships ~300 rows instead of 20.
+            // AsSplitQuery issues one query per collection instead, each unmultiplied.
+            .AsSplitQuery()
             .Include(l => l.Images)
             .Include(l => l.Owner)
             .Include(l => l.Address)
@@ -312,6 +321,7 @@ public class ListingsController : ControllerBase
         }
 
         var query = _db.Listings
+            .AsNoTracking()
             .Include(l => l.Images)
             .Include(l => l.Owner)
             .Include(l => l.Address)
@@ -451,7 +461,7 @@ public class ListingsController : ControllerBase
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<ListingPriceComparisonDto>> GetPricePerSqmComparison(Guid id)
     {
-        var listing = await _db.Listings.Include(l => l.Address).FirstOrDefaultAsync(l => l.Id == id);
+        var listing = await _db.Listings.AsNoTracking().Include(l => l.Address).FirstOrDefaultAsync(l => l.Id == id);
         if (listing is null || listing.Address is null) return NotFound();
 
         var subjectArea = EffectiveAreaSqm(listing.AreaSqFt, listing.LotSizeSqm);
@@ -738,6 +748,7 @@ public class ListingsController : ControllerBase
     public async Task<ActionResult<ListingDto>> GetById(Guid id)
     {
         var listing = await _db.Listings
+            .AsNoTracking()
             .Include(l => l.Images)
             .Include(l => l.Owner)
             .Include(l => l.Address)
@@ -776,6 +787,7 @@ public class ListingsController : ControllerBase
     public async Task<IActionResult> GetFactSheetPdf(Guid id)
     {
         var listing = await _db.Listings
+            .AsNoTracking()
             .Include(l => l.Address)
             .Include(l => l.Images)
             .Include(l => l.Owner)
@@ -1171,10 +1183,11 @@ public class ListingsController : ControllerBase
     [HttpGet("{id:guid}/similar")]
     public async Task<ActionResult<List<ListingDto>>> GetSimilar(Guid id)
     {
-        var listing = await _db.Listings.Include(l => l.Address).FirstOrDefaultAsync(l => l.Id == id);
+        var listing = await _db.Listings.AsNoTracking().Include(l => l.Address).FirstOrDefaultAsync(l => l.Id == id);
         if (listing is null) return NotFound();
 
         var similar = await _db.Listings
+            .AsNoTracking()
             .Include(l => l.Images)
             .Include(l => l.Owner)
             .Include(l => l.Address)
@@ -1198,6 +1211,7 @@ public class ListingsController : ControllerBase
     {
         var userId = User.GetUserId();
         var listings = await _db.Listings
+            .AsNoTracking()
             .Include(l => l.Images)
             .Include(l => l.Owner)
             .Include(l => l.Address)

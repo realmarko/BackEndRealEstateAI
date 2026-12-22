@@ -18,12 +18,15 @@ public interface IRefreshTokenService
 
     Task RevokeAsync(RefreshToken token, Guid? replacedByTokenId = null);
 
-    // Atomically revokes `token` only if it's still unrevoked right now, returning whether this
-    // call was the one that claimed it. See RefreshTokenService.TryClaimAsync for why this has
-    // to be a conditional UPDATE rather than a check-then-write.
-    Task<bool> TryClaimAsync(RefreshToken token);
-
-    Task LinkReplacementAsync(Guid tokenId, Guid replacedByTokenId);
-
     Task RevokeAllForUserAsync(Guid userId);
+
+    // Atomically claims `existingTokenId` (revokes it only if still unrevoked — see
+    // RefreshTokenService.TryRotateAsync for why that has to be a conditional UPDATE rather than
+    // a check-then-write) and, only if the claim succeeds, mints `newUserId`'s replacement and
+    // links it — all as one DB transaction. Returns null if the claim was lost (token already
+    // revoked/reused by a concurrent request), otherwise the new token. Doing the claim and the
+    // mint-and-link as one unit (not three separate round trips) matters: splitting them left a
+    // window where a DB failure or crash right after a successful claim revoked the old token with
+    // no replacement ever recorded anywhere — a silent forced logout for that user.
+    Task<(string rawToken, RefreshToken entity)?> TryRotateAsync(Guid existingTokenId, Guid newUserId, string? ip);
 }
