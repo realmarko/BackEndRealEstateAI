@@ -209,4 +209,69 @@ public class Listing
     public ICollection<Inquiry> Inquiries { get; set; } = new List<Inquiry>();
     public ICollection<ListingPriceHistory> PriceHistory { get; set; } = new List<ListingPriceHistory>();
     public ICollection<ListingViabilityMatch> ViabilityMatches { get; set; } = new List<ListingViabilityMatch>();
+
+    // Property types the "Reporte de Viabilidad Comercial" applies to — mirrors the frontend's
+    // own isCommercialViabilityEligiblePropertyType (listing.model.ts) exactly, so eligibility
+    // can't drift between the page deciding whether to show the section and the endpoint
+    // deciding whether to serve it. House/Condo were added 2026-12-13 (explicit user request): a
+    // house on a corner lot / busy avenue can have real commercial potential too, with no
+    // characteristic gate — same as land, the analysis itself scores low when it doesn't. Public:
+    // ListingsController.BackfillViabilityMatches also filters on this set directly inside an EF
+    // query (translated to SQL), where it can't call an instance method.
+    public static readonly HashSet<PropertyType> ViabilityEligiblePropertyTypes = new()
+    {
+        PropertyType.Land,
+        PropertyType.Commercial,
+        PropertyType.ResidentialLand,
+        PropertyType.CommercialLand,
+        PropertyType.IndustrialLand,
+        PropertyType.Office,
+        PropertyType.RetailSpace,
+        PropertyType.Building,
+        PropertyType.CommercialStorage,
+        PropertyType.IndustrialStorage,
+        PropertyType.IndustrialWarehouse,
+        PropertyType.ShoppingPlaza,
+        PropertyType.House,
+        PropertyType.Condo
+    };
+
+    // Subset of ViabilityEligiblePropertyTypes the "mentions fraccionamiento" exclusion below
+    // applies to — explicit user request, 2026-12-20: land keeps being eligible even when its own
+    // listing says "fraccionamiento" (e.g. a lot sold out of one), this only narrows the
+    // house/condo branch added 2026-12-13. Public for the same EF-query reason as
+    // ViabilityEligiblePropertyTypes above.
+    public static readonly HashSet<PropertyType> CommercialViabilityHousePropertyTypes = new()
+    {
+        PropertyType.House,
+        PropertyType.Condo
+    };
+
+    // Property types the "Reporte de Análisis Residencial" applies to — mirrors the frontend's
+    // own HOUSE_OR_APARTMENT_PROPERTY_TYPES (listing.model.ts) exactly, same reasoning as
+    // ViabilityEligiblePropertyTypes above.
+    private static readonly HashSet<PropertyType> ResidentialEligiblePropertyTypes = new()
+    {
+        PropertyType.House,
+        PropertyType.Apartment,
+        PropertyType.Condo
+    };
+
+    // A house/condo whose own title or description says "fraccionamiento" sits inside a private
+    // gated development, with none of the street-frontage commercial potential the corner-lot/
+    // busy-avenue house case (2026-12-13) was meant for — the commercial-viability report must
+    // never be computed or shown for it. Mirrors the frontend's own
+    // isCommercialViabilityEligiblePropertyType (listing.model.ts) exactly — same reasoning as
+    // ViabilityEligiblePropertyTypes above.
+    public bool IsCommercialViabilityEligible()
+    {
+        if (!ViabilityEligiblePropertyTypes.Contains(PropertyType)) return false;
+        if (!CommercialViabilityHousePropertyTypes.Contains(PropertyType)) return true;
+        return !MentionsFraccionamiento(Title) && !MentionsFraccionamiento(Description);
+    }
+
+    public bool IsResidentialAnalysisEligible() => ResidentialEligiblePropertyTypes.Contains(PropertyType);
+
+    private static bool MentionsFraccionamiento(string text) =>
+        !string.IsNullOrEmpty(text) && text.Contains("fraccionamiento", StringComparison.OrdinalIgnoreCase);
 }

@@ -111,67 +111,6 @@ public class ListingsController : ControllerBase
         _scopeFactory = scopeFactory;
     }
 
-    // Property types the "Reporte de Viabilidad Comercial" applies to — mirrors the frontend's
-    // own isCommercialViabilityEligiblePropertyType (listing.model.ts) exactly, so eligibility
-    // can't drift between the page deciding whether to show the section and this endpoint
-    // deciding whether to serve it. House/Condo were added 2026-12-13 (explicit user request): a
-    // house on a corner lot / busy avenue can have real commercial potential too, with no
-    // characteristic gate — same as land, the analysis itself scores low when it doesn't.
-    private static readonly HashSet<PropertyType> ViabilityEligiblePropertyTypes = new()
-    {
-        PropertyType.Land,
-        PropertyType.Commercial,
-        PropertyType.ResidentialLand,
-        PropertyType.CommercialLand,
-        PropertyType.IndustrialLand,
-        PropertyType.Office,
-        PropertyType.RetailSpace,
-        PropertyType.Building,
-        PropertyType.CommercialStorage,
-        PropertyType.IndustrialStorage,
-        PropertyType.IndustrialWarehouse,
-        PropertyType.ShoppingPlaza,
-        PropertyType.House,
-        PropertyType.Condo
-    };
-
-    // Subset of ViabilityEligiblePropertyTypes the "mentions fraccionamiento" exclusion below
-    // applies to — explicit user request, 2026-12-20: land keeps being eligible even when its own
-    // listing says "fraccionamiento" (e.g. a lot sold out of one), this only narrows the
-    // house/condo branch added 2026-12-13.
-    private static readonly HashSet<PropertyType> CommercialViabilityHousePropertyTypes = new()
-    {
-        PropertyType.House,
-        PropertyType.Condo
-    };
-
-    // A house/condo whose own title or description says "fraccionamiento" sits inside a private
-    // gated development, with none of the street-frontage commercial potential the corner-lot/
-    // busy-avenue house case (2026-12-13) was meant for — the commercial-viability report must
-    // never be computed or shown for it. Mirrors the frontend's own
-    // isCommercialViabilityEligiblePropertyType (listing.model.ts) exactly — same reasoning as
-    // ViabilityEligiblePropertyTypes above.
-    private static bool IsViabilityEligible(Listing listing)
-    {
-        if (!ViabilityEligiblePropertyTypes.Contains(listing.PropertyType)) return false;
-        if (!CommercialViabilityHousePropertyTypes.Contains(listing.PropertyType)) return true;
-        return !MentionsFraccionamiento(listing.Title) && !MentionsFraccionamiento(listing.Description);
-    }
-
-    private static bool MentionsFraccionamiento(string text) =>
-        !string.IsNullOrEmpty(text) && text.Contains("fraccionamiento", StringComparison.OrdinalIgnoreCase);
-
-    // Property types the "Reporte de Análisis Residencial" applies to — mirrors the frontend's
-    // own HOUSE_OR_APARTMENT_PROPERTY_TYPES (listing.model.ts) exactly, same reasoning as
-    // ViabilityEligiblePropertyTypes above: eligibility can't drift between the page deciding
-    // whether to show the section and this endpoint deciding whether to serve it.
-    private static readonly HashSet<PropertyType> ResidentialEligiblePropertyTypes = new()
-    {
-        PropertyType.House,
-        PropertyType.Apartment,
-        PropertyType.Condo
-    };
-
     // GET /api/listings?city=Austin&listingType=Sale&minPrice=100000&...
     [HttpGet]
     public async Task<ActionResult<PagedResult<ListingDto>>> Search([FromQuery] ListingSearchQuery q)
@@ -809,7 +748,7 @@ public class ListingsController : ControllerBase
     {
         var listing = await _db.Listings.AsNoTracking().Include(l => l.LandUseCategory).FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
         if (listing is null) return NotFound();
-        if (!IsViabilityEligible(listing)) return NotFound();
+        if (!listing.IsCommercialViabilityEligible()) return NotFound();
 
         var analysis = await _cache.GetOrCreateAsync(ViabilityPreviewCacheKey(id), async entry =>
         {
@@ -850,7 +789,7 @@ public class ListingsController : ControllerBase
             .Include(l => l.Owner)
             .Include(l => l.LandUseCategory)
             .FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
-        return listing is not null && IsViabilityEligible(listing) ? listing : null;
+        return listing is not null && listing.IsCommercialViabilityEligible() ? listing : null;
     }
 
     // Shared by GetViabilityReportPdf (above) and RequestViabilityReport (below) so the
@@ -922,7 +861,7 @@ public class ListingsController : ControllerBase
             .Include(l => l.Images)
             .Include(l => l.Owner)
             .FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
-        return listing is not null && ResidentialEligiblePropertyTypes.Contains(listing.PropertyType) ? listing : null;
+        return listing is not null && listing.IsResidentialAnalysisEligible() ? listing : null;
     }
 
     private static ViabilityLotContext BuildLotContext(Listing listing) => new(
@@ -967,8 +906,8 @@ public class ListingsController : ControllerBase
     {
         var listingIds = await _db.Listings
             .Where(l => l.Status == ListingStatus.Active
-                && ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
-                && (!CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
+                && Listing.ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
+                && (!Listing.CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
                     || (!EF.Functions.ILike(l.Title, "%fraccionamiento%") && !EF.Functions.ILike(l.Description, "%fraccionamiento%"))))
             .Select(l => l.Id)
             .ToListAsync();
@@ -982,8 +921,8 @@ public class ListingsController : ControllerBase
         await _db.ListingViabilityMatches
             .Where(m => _db.Listings.Any(l => l.Id == m.ListingId
                 && (l.Status != ListingStatus.Active
-                    || !ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
-                    || (CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
+                    || !Listing.ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
+                    || (Listing.CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
                         && (EF.Functions.ILike(l.Title, "%fraccionamiento%") || EF.Functions.ILike(l.Description, "%fraccionamiento%"))))))
             .ExecuteDeleteAsync();
 
@@ -1041,7 +980,7 @@ public class ListingsController : ControllerBase
             var existing = await db.ListingViabilityMatches.Where(m => m.ListingId == listing.Id).ToListAsync(cancellationToken);
             db.ListingViabilityMatches.RemoveRange(existing);
 
-            if (IsViabilityEligible(listing))
+            if (listing.IsCommercialViabilityEligible())
             {
                 var analysis = await viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
                 foreach (var business in analysis.Businesses.Where(b => b.Score >= ViabilityMatchThreshold))
