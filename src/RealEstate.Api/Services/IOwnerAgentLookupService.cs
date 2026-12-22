@@ -2,8 +2,8 @@ namespace RealEstate.Api.Services;
 
 public interface IOwnerAgentLookupService
 {
-    // Batched: ListingsController.Search/AttachOwnerAgentDetailsAsync resolves a whole page of
-    // listings' owners in one round trip.
+    // Batched: OwnerAgentAttachmentExtensions.AttachOwnerAgentDetailsAsync resolves a whole page
+    // of listings' owners in one round trip.
     Task<Dictionary<Guid, (string? Company, string? PhotoUrl)>> GetManyAsync(IEnumerable<Guid> ownerIds);
 
     // Single-owner convenience over GetManyAsync — same cache, same query shape, so a one-off

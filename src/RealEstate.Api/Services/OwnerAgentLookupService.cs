@@ -5,7 +5,7 @@ using RealEstate.Api.Data;
 namespace RealEstate.Api.Services;
 
 // Single home for "resolve a listing owner's Agent.Company/PhotoUrl" — previously duplicated
-// between ListingsController.AttachOwnerAgentDetailsAsync (batched, listing-page-scale traffic)
+// between OwnerAgentAttachmentExtensions.AttachOwnerAgentDetailsAsync (batched, listing-page-scale traffic)
 // and InquiriesController (one owner per qualifying inquiry) as two independent queries that
 // could silently drift apart. Neither field is caller-specific, so every owner's entry is simply
 // shared by everyone — same cache, same 5-minute TTL, regardless of which caller asks first.

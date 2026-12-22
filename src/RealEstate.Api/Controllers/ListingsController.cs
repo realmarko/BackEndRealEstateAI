@@ -24,17 +24,16 @@ public class ListingsController : ControllerBase
     // Agent lives in RealEstateDbContext; Listing lives in ApplicationDbContext (it's really
     // just the Identity DbContext, reused for listings) — same split as AgentsController.
     // There's no EF-enforced FK between a listing's owner and an agent, so OwnerCompany is
-    // attached after the fact by matching OwnerId to Agent.UserId (see AttachOwnerAgentDetailsAsync).
+    // attached after the fact by matching OwnerId to Agent.UserId (see
+    // OwnerAgentAttachmentExtensions.AttachOwnerAgentDetailsAsync).
     private readonly RealEstateDbContext _agentsDb;
     private readonly IPhotoUploadService _photoUploadService;
     private readonly IEmailService _emailService;
     private readonly IOwnerAgentLookupService _ownerAgentLookup;
     private readonly IFactSheetBuilderService _factSheetBuilder;
+    // Still needed here (not just by ListingViabilityReportsController): Create/Update call
+    // ViabilityMatchRecomputer.RecomputeAsync directly as part of publishing/editing a listing.
     private readonly IViabilityAnalysisService _viabilityAnalysis;
-    private readonly IViabilityReportPdfService _viabilityReportPdf;
-    private readonly IResidentialAnalysisService _residentialAnalysis;
-    private readonly IResidentialAnalysisPdfService _residentialAnalysisPdf;
-    private readonly IStaticMapService _staticMap;
     private readonly IListingDraftParsingService _listingDraftParsing;
     private readonly IListingDescriptionGenerationService _listingDescriptionGeneration;
     private readonly IMapSearchParsingService _mapSearchParsing;
@@ -42,28 +41,10 @@ public class ListingsController : ControllerBase
     private readonly IProdSyncService _prodSync;
     private readonly ProdSyncOptions _prodSyncOptions;
     private readonly UserManager<ApplicationUser> _userManager;
+    // Still needed here: Update/UpdateLocation invalidate the cached viability-preview analysis
+    // (see ViabilityPreviewCache) when an edit changes a field that analysis depends on.
     private readonly IMemoryCache _cache;
     private readonly ILogger<ListingsController> _logger;
-    // Only used by BackfillViabilityMatches, to keep that work running past the HTTP request's
-    // own lifetime (and this controller's own disposal) in a fresh DI scope — see its own comment.
-    private readonly IServiceScopeFactory _scopeFactory;
-
-    // The analysis itself recomputes every call, but its two priciest inputs (DENUE, Overpass road
-    // network) are already cached 24h server-side by their own services — this just avoids redoing
-    // the DB-side work (AGEB/population lookup, nearby fraccionamientos/listings, score composition)
-    // on every repeat page load of the same listing. Shorter than that 24h so an edit shortly after
-    // a cache hit eventually self-corrects even if TryInvalidateViabilityPreviewCache's own
-    // invalidation below were ever bypassed (e.g. a direct DB edit) — not the primary guard, just a
-    // ceiling on how stale this can get.
-    private static readonly TimeSpan ViabilityPreviewCacheDuration = TimeSpan.FromHours(6);
-
-    private static string ViabilityPreviewCacheKey(Guid listingId) => $"viability-preview:{listingId}";
-
-    // Same reasoning/duration as ViabilityPreviewCacheDuration above — avoids redoing the
-    // comparables/population/appreciation lookups on every repeat page load of the same listing.
-    private static readonly TimeSpan ResidentialAnalysisCacheDuration = TimeSpan.FromHours(6);
-
-    private static string ResidentialAnalysisCacheKey(Guid listingId) => $"residential-analysis:{listingId}";
 
     public ListingsController(
         ApplicationDbContext db,
@@ -73,10 +54,6 @@ public class ListingsController : ControllerBase
         IOwnerAgentLookupService ownerAgentLookup,
         IFactSheetBuilderService factSheetBuilder,
         IViabilityAnalysisService viabilityAnalysis,
-        IViabilityReportPdfService viabilityReportPdf,
-        IResidentialAnalysisService residentialAnalysis,
-        IResidentialAnalysisPdfService residentialAnalysisPdf,
-        IStaticMapService staticMap,
         IListingDraftParsingService listingDraftParsing,
         IListingDescriptionGenerationService listingDescriptionGeneration,
         IMapSearchParsingService mapSearchParsing,
@@ -85,8 +62,7 @@ public class ListingsController : ControllerBase
         IOptions<ProdSyncOptions> prodSyncOptions,
         UserManager<ApplicationUser> userManager,
         IMemoryCache cache,
-        ILogger<ListingsController> logger,
-        IServiceScopeFactory scopeFactory)
+        ILogger<ListingsController> logger)
     {
         _db = db;
         _agentsDb = agentsDb;
@@ -95,10 +71,6 @@ public class ListingsController : ControllerBase
         _ownerAgentLookup = ownerAgentLookup;
         _factSheetBuilder = factSheetBuilder;
         _viabilityAnalysis = viabilityAnalysis;
-        _viabilityReportPdf = viabilityReportPdf;
-        _residentialAnalysis = residentialAnalysis;
-        _residentialAnalysisPdf = residentialAnalysisPdf;
-        _staticMap = staticMap;
         _listingDraftParsing = listingDraftParsing;
         _listingDescriptionGeneration = listingDescriptionGeneration;
         _mapSearchParsing = mapSearchParsing;
@@ -108,7 +80,6 @@ public class ListingsController : ControllerBase
         _userManager = userManager;
         _cache = cache;
         _logger = logger;
-        _scopeFactory = scopeFactory;
     }
 
     // GET /api/listings?city=Austin&listingType=Sale&minPrice=100000&...
@@ -195,7 +166,7 @@ public class ListingsController : ControllerBase
             .Select(l => l.ToDto(isAuthenticated))
             .ToListAsync();
 
-        await AttachOwnerAgentDetailsAsync(items);
+        await _ownerAgentLookup.AttachOwnerAgentDetailsAsync(items);
 
         return Ok(new PagedResult<ListingDto>
         {
@@ -204,277 +175,6 @@ public class ListingsController : ControllerBase
             PageSize = pageSize,
             TotalCount = totalCount
         });
-    }
-
-    // Comparative-market-analysis: an agent draws an area on the map (same freehand shape the
-    // map's own area-search already uses) and gets back price-per-sqft/days-on-market stats for
-    // active, priced listings inside it, split sale vs. rent, plus a capped comparables list.
-    // Open to anonymous visitors like Search/GetById above — nothing here is agent-only data,
-    // just a different view of the same public listings.
-    [HttpPost("cma")]
-    public async Task<ActionResult<CmaResultDto>> Cma(CmaRequestDto dto)
-    {
-        // Matches GeoFactory.CreatePolygon's own floor, checked here too so the error message
-        // names the actual field instead of a generic unhandled-exception 500.
-        if (dto.Points.Count < 3)
-            return BadRequest(new { message = "At least 3 points are required to define an area." });
-        // A pathologically large polygon (or a client bug sending way more vertices than any
-        // real hand-drawn shape would) shouldn't get to spend unbounded CPU building/querying
-        // it — nothing legitimate needs this many points for one map-drawn area.
-        if (dto.Points.Count > 500)
-            return BadRequest(new { message = "Area has too many points (max 500)." });
-
-        foreach (var point in dto.Points)
-        {
-            var latLngError = GeoValidation.ValidateLatLng(point.Lat, point.Lng);
-            if (latLngError is not null) return BadRequest(new { message = latLngError });
-        }
-
-        Geometry area;
-        try
-        {
-            area = GeoFactory.CreatePolygon(dto.Points.Select(p => (p.Lat, p.Lng)).ToList());
-        }
-        catch (ArgumentException)
-        {
-            return BadRequest(new { message = "The drawn area isn't a valid shape — try redrawing it." });
-        }
-
-        // CreatePolygon builds the ring without checking topology — a self-crossing path (the
-        // visitor's drawn shape loops back over itself) constructs without throwing here, and
-        // would only surface later as a Postgres/PostGIS error from Within() below instead of a
-        // clean 400. A real mouse-drawn freehand shape very commonly has a minor self-intersection
-        // like this (a wobble that briefly crosses an earlier segment) despite looking like a
-        // perfectly fine shape on screen — the frontend's own point-in-polygon check tolerates
-        // that, but GEOS's strict validity rules don't. Buffer(0) is the standard GEOS trick to
-        // repair exactly this kind of minor self-intersection (it rebuilds the geometry from its
-        // own boundary) before falling back to rejecting it outright — it can turn a self-crossing
-        // Polygon into a MultiPolygon (e.g. a bowtie splits into two touching triangles), so this
-        // stays typed as the general Geometry base (Within/Intersects both accept any Geometry)
-        // rather than the specific Polygon GeoFactory.CreatePolygon returns.
-        if (!area.IsValid)
-        {
-            area = area.Buffer(0);
-            if (area.IsEmpty || !area.IsValid)
-                return BadRequest(new { message = "The drawn area isn't a valid shape — try redrawing it." });
-        }
-
-        var query = _db.Listings
-            .AsNoTracking()
-            .Include(l => l.Images)
-            .Include(l => l.Owner)
-            .Include(l => l.Address)
-            .Where(l => l.Status == ListingStatus.Active && !l.PriceOnRequest && l.Price > 0)
-            .Where(l => l.Location!.Within(area));
-
-        if (dto.PropertyType.HasValue)
-            query = query.Where(l => l.PropertyType == dto.PropertyType);
-
-        // Same GIST-indexed Location column as Search's bounding-box filter above — Within()
-        // hits it the same way Intersects() does.
-        var listings = await query.OrderByDescending(l => l.CreatedAt).Take(500).ToListAsync();
-
-        var isAuthenticated = User.IsAuthenticated();
-        // Capped well below the up-to-500 rows the stats are computed from — an agent comparing
-        // prices needs the numbers, not 500 photo cards; the newest ones are the most useful
-        // reference point (closest to current asking-price behavior in the area).
-        const int maxComparables = 24;
-        var comparables = listings.Take(maxComparables).Select(l => l.ToDto(isAuthenticated)).ToList();
-        await AttachOwnerAgentDetailsAsync(comparables);
-
-        return Ok(new CmaResultDto
-        {
-            Sale = BuildCmaStats(listings.Where(l => l.ListingType == ListingType.Sale)),
-            Rent = BuildCmaStats(listings.Where(l => l.ListingType == ListingType.Rent)),
-            Comparables = comparables
-        });
-    }
-
-    private static CmaStatsDto BuildCmaStats(IEnumerable<Listing> matching)
-    {
-        var list = matching.ToList();
-        if (list.Count == 0) return new CmaStatsDto { Count = 0 };
-
-        var pricesPerSqFt = list
-            .Where(l => l.AreaSqFt > 0)
-            .Select(l => l.Price / l.AreaSqFt)
-            .OrderBy(p => p)
-            .ToList();
-
-        var now = DateTime.UtcNow;
-
-        return new CmaStatsDto
-        {
-            Count = list.Count,
-            MinPrice = list.Min(l => l.Price),
-            MaxPrice = list.Max(l => l.Price),
-            AvgPricePerSqFt = pricesPerSqFt.Count > 0 ? pricesPerSqFt.Average() : null,
-            MedianPricePerSqFt = pricesPerSqFt.Count > 0 ? MedianOf(pricesPerSqFt) : null,
-            AvgDaysOnMarket = list.Average(l => (now - l.CreatedAt).TotalDays)
-        };
-    }
-
-    // `sorted` must already be ascending — every caller sorts it for its own reasons just before
-    // calling this, so re-sorting here would just repeat that work.
-    private static decimal MedianOf(List<decimal> sorted)
-    {
-        var mid = sorted.Count / 2;
-        return sorted.Count % 2 == 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
-    }
-
-    // Shared by GetPricePerSqmStats and GetPricePerSqmComparison. AreaSqFt (house/apartment
-    // construction area) is 0 on a pure land/commercial listing — those store their area in
-    // LotSizeSqm (already m²) instead. Falling back to it here means a land listing's price/m²
-    // no longer silently drops out of both admin price-per-sqm features — land is this site's
-    // core property type (see the land-flipping-niche zone-analysis pages), so excluding it was
-    // excluding most of what an admin would actually want this comparison for.
-    private static decimal? EffectiveAreaSqm(int areaSqFt, decimal? lotSizeSqm)
-    {
-        if (areaSqFt > 0) return areaSqFt * ResidentialAnalysisService.SqmPerSqFt;
-        if (lotSizeSqm is { } lot && lot > 0) return lot;
-        return null;
-    }
-
-    // GET /api/listings/price-per-sqm-stats — admin-only, not surfaced anywhere public. Rolls up
-    // price/m² by State/City/Colonia, split by ListingType (Sale vs Rent price/m² are different
-    // units — a monthly rent and a sale price can't share one average) AND PropertyType (land's
-    // price/m² has nothing in common with a house's, so mixing them into one average would make
-    // it meaningless). Grouped in memory rather than via EF's GroupBy-to-SQL: MedianOf needs a
-    // materialized, sorted List<decimal> per group, which doesn't translate, and the site's
-    // current listing volume (dozens, not thousands) makes pulling every active, priced row into
-    // memory once per request cheap.
-    [HttpGet("price-per-sqm-stats")]
-    [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<List<PricePerSqmStatDto>>> GetPricePerSqmStats()
-    {
-        var rows = await _db.Listings
-            .Include(l => l.Address)
-            .Where(l => l.Status == ListingStatus.Active && !l.PriceOnRequest && l.Price > 0)
-            .Select(l => new
-            {
-                State = l.Address!.State,
-                City = l.Address.City,
-                Colonia = l.Address.Colonia,
-                l.ListingType,
-                l.PropertyType,
-                l.Price,
-                l.AreaSqFt,
-                l.LotSizeSqm
-            })
-            .ToListAsync();
-
-        var stats = rows
-            .Select(r => new { r.State, r.City, r.Colonia, r.ListingType, r.PropertyType, r.Price, Area = EffectiveAreaSqm(r.AreaSqFt, r.LotSizeSqm) })
-            .Where(r => r.Area is { } area && area > 0)
-            .GroupBy(r => (r.State, r.City, r.Colonia, r.ListingType, r.PropertyType))
-            .Select(g =>
-            {
-                var prices = g.Select(r => r.Price / r.Area!.Value).OrderBy(p => p).ToList();
-                return new PricePerSqmStatDto
-                {
-                    State = g.Key.State,
-                    City = g.Key.City,
-                    Colonia = g.Key.Colonia,
-                    ListingType = g.Key.ListingType.ToString(),
-                    PropertyType = g.Key.PropertyType.ToString(),
-                    Count = prices.Count,
-                    AvgPricePerSqm = Math.Round(prices.Average(), 0),
-                    MedianPricePerSqm = Math.Round(MedianOf(prices), 0)
-                };
-            })
-            .OrderBy(s => s.State).ThenBy(s => s.City).ThenBy(s => s.Colonia).ThenBy(s => s.ListingType).ThenBy(s => s.PropertyType)
-            .ToList();
-
-        return Ok(stats);
-    }
-
-    // GET /api/listings/{id}/price-per-sqm-comparison — admin-only. Compares one listing's own
-    // price/m² against comparables of the same ListingType AND PropertyType at four zone levels,
-    // narrowest to broadest — mixing property types (e.g. land vs. house) would make the average
-    // meaningless, since built property prices per m² dwarf raw land.
-    // The listing itself is excluded from every level's stats (l.Id != id), same convention
-    // ResidentialAnalysisService.FindComparablesAsync uses to keep a subject from inflating its
-    // own comparison. Comparison is against the average, not the median — matches how the
-    // adjacent price-per-sqm-stats admin page already frames "the zone" to this same admin.
-    [HttpGet("{id:guid}/price-per-sqm-comparison")]
-    [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<ListingPriceComparisonDto>> GetPricePerSqmComparison(Guid id)
-    {
-        var listing = await _db.Listings.AsNoTracking().Include(l => l.Address).FirstOrDefaultAsync(l => l.Id == id);
-        if (listing is null || listing.Address is null) return NotFound();
-
-        var subjectArea = EffectiveAreaSqm(listing.AreaSqFt, listing.LotSizeSqm);
-        decimal? subjectPricePerSqm = !listing.PriceOnRequest && listing.Price > 0 && subjectArea is { } sa
-            ? listing.Price / sa
-            : null;
-
-        var address = listing.Address;
-        var comparableListings = _db.Listings
-            .Include(l => l.Address)
-            .Where(l => l.Id != id
-                && l.Status == ListingStatus.Active
-                && !l.PriceOnRequest
-                && l.Price > 0
-                && l.ListingType == listing.ListingType
-                && l.PropertyType == listing.PropertyType);
-
-        var zipCode = await BuildZoneComparisonAsync(
-            comparableListings.Where(l => l.Address!.ZipCode == address.ZipCode),
-            address.ZipCode,
-            subjectPricePerSqm);
-
-        var colonia = await BuildZoneComparisonAsync(
-            comparableListings.Where(l => l.Address!.State == address.State && l.Address.City == address.City && l.Address.Colonia == address.Colonia),
-            address.Colonia,
-            subjectPricePerSqm);
-
-        var city = await BuildZoneComparisonAsync(
-            comparableListings.Where(l => l.Address!.State == address.State && l.Address.City == address.City),
-            address.City,
-            subjectPricePerSqm);
-
-        var state = await BuildZoneComparisonAsync(
-            comparableListings.Where(l => l.Address!.State == address.State),
-            address.State,
-            subjectPricePerSqm);
-
-        return Ok(new ListingPriceComparisonDto
-        {
-            SubjectPricePerSqm = subjectPricePerSqm is { } sp ? Math.Round(sp, 0) : null,
-            ZipCode = zipCode,
-            Colonia = colonia,
-            City = city,
-            State = state
-        });
-    }
-
-    // Shared by GetPricePerSqmComparison's four zone levels — each call's `query` is already
-    // filtered down to that one level's comparables, so this only has to price, sort and label
-    // them. Pulls raw Price/AreaSqFt/LotSizeSqm rather than a computed price/m² so EffectiveAreaSqm
-    // (house-vs-land area) can run in memory, then drops rows with neither area field set.
-    private static async Task<ZonePriceComparisonDto> BuildZoneComparisonAsync(IQueryable<Listing> query, string label, decimal? subjectPricePerSqm)
-    {
-        var rows = await query.Select(l => new { l.Price, l.AreaSqFt, l.LotSizeSqm }).ToListAsync();
-
-        var prices = rows
-            .Select(r => EffectiveAreaSqm(r.AreaSqFt, r.LotSizeSqm) is { } area && area > 0 ? r.Price / area : (decimal?)null)
-            .Where(p => p is not null)
-            .Select(p => p!.Value)
-            .ToList();
-
-        if (prices.Count == 0) return new ZonePriceComparisonDto { Label = label, Count = 0 };
-
-        prices.Sort();
-        var avg = Math.Round(prices.Average(), 0);
-
-        return new ZonePriceComparisonDto
-        {
-            Label = label,
-            Count = prices.Count,
-            AvgPricePerSqm = avg,
-            MedianPricePerSqm = Math.Round(MedianOf(prices), 0),
-            Comparison = subjectPricePerSqm is { } sp ? (sp > avg ? "above" : sp < avg ? "below" : "equal") : null
-        };
     }
 
     // POST /api/listings/{id}/send-to-prod — "Enviar a producción" admin button on the listing
@@ -666,23 +366,6 @@ public class ListingsController : ControllerBase
         return Ok(created.ToDto(isAuthenticated: true));
     }
 
-    // Brokerage/company and the agent's own profile photo aren't Listing fields, so the "show
-    // properties by brokerage" filter and the listing-detail contact card need them attached
-    // here. Resolution/caching lives in OwnerAgentLookupService, shared with InquiriesController.
-    private async Task AttachOwnerAgentDetailsAsync(List<ListingDto> items)
-    {
-        if (items.Count == 0) return;
-
-        var resolved = await _ownerAgentLookup.GetManyAsync(items.Select(i => i.OwnerId));
-
-        foreach (var item in items)
-        {
-            var info = resolved.GetValueOrDefault(item.OwnerId);
-            item.OwnerCompany = info.Company;
-            item.OwnerPhotoUrl = info.PhotoUrl;
-        }
-    }
-
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ListingDto>> GetById(Guid id)
     {
@@ -696,7 +379,7 @@ public class ListingsController : ControllerBase
         if (listing is null) return NotFound();
 
         var dto = listing.ToDto(User.IsAuthenticated());
-        await AttachOwnerAgentDetailsAsync([dto]);
+        await _ownerAgentLookup.AttachOwnerAgentDetailsAsync([dto]);
         return Ok(dto);
     }
 
@@ -737,363 +420,6 @@ public class ListingsController : ControllerBase
         return File(pdfBytes, "application/pdf", $"ficha-tecnica-{listing.Id}.pdf");
     }
 
-    // GET /api/listings/5/viability-preview — the free, ungated part of the "Reporte de
-    // Viabilidad Comercial" lead magnet: every business type's score + why, shown directly on
-    // the listing-detail page. Only the PDF (ViabilityReport below) is gated behind a name/email.
-    // Anonymous, its own rate limit (see Program.cs's "viability" policy) since this fans out to
-    // several DENUE calls per request, not just one.
-    [EnableRateLimiting("viability")]
-    [HttpGet("{id:guid}/viability-preview")]
-    public async Task<ActionResult<ViabilityAnalysisDto>> GetViabilityPreview(Guid id, CancellationToken cancellationToken)
-    {
-        var listing = await _db.Listings.AsNoTracking().Include(l => l.LandUseCategory).FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
-        if (listing is null) return NotFound();
-        if (!listing.IsCommercialViabilityEligible()) return NotFound();
-
-        var analysis = await _cache.GetOrCreateAsync(ViabilityPreviewCacheKey(id), async entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = ViabilityPreviewCacheDuration;
-            return await _viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
-        });
-
-        return Ok(analysis);
-    }
-
-    // GET /api/listings/5/viability-report-pdf — the ungated half of the lead magnet: same PDF as
-    // RequestViabilityReport below, but anonymous, no name/email, no Inquiry row. Exists alongside
-    // that POST endpoint (left untouched) because the viability-report-page's "Descargar Reporte
-    // PDF" button is an explicit no-lead-capture download, by product decision.
-    [EnableRateLimiting("fact-sheet")]
-    [HttpGet("{id:guid}/viability-report-pdf")]
-    public async Task<IActionResult> GetViabilityReportPdf(Guid id, CancellationToken cancellationToken)
-    {
-        var listing = await LoadViabilityEligibleListingAsync(id, cancellationToken);
-        if (listing is null) return NotFound();
-
-        // isAuthenticated: false — no lead was captured for this download, so ListingExtensions.ToDto
-        // must keep the owner's real email/phone redacted (see its own comment on why that flag is
-        // mandatory at every call site). useCache: true reuses the same entry GetViabilityPreview
-        // populates — a visitor who already loaded the live page and then clicks "Descargar PDF"
-        // moments later shouldn't pay for a second DENUE fan-out.
-        var pdfBytes = await GenerateViabilityReportPdfAsync(listing, isAuthenticated: false, useCache: true, cancellationToken);
-        _logger.LogInformation("Anonymous viability-report PDF downloaded for listing {ListingId}", id);
-        return File(pdfBytes, "application/pdf", $"viabilidad-comercial-{listing.Id}.pdf");
-    }
-
-    private async Task<Listing?> LoadViabilityEligibleListingAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var listing = await _db.Listings
-            .AsNoTracking()
-            .Include(l => l.Address)
-            .Include(l => l.Images)
-            .Include(l => l.Owner)
-            .Include(l => l.LandUseCategory)
-            .FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
-        return listing is not null && listing.IsCommercialViabilityEligible() ? listing : null;
-    }
-
-    // Shared by GetViabilityReportPdf (above) and RequestViabilityReport (below) so the
-    // cache/map/PDF-generate sequence can't drift out of sync between the two copies. useCache
-    // mirrors each endpoint's own pre-existing behavior rather than unifying it: the anonymous GET
-    // reuses GetViabilityPreview's cache entry (a free instant follow-up to a page the visitor
-    // already loaded), while the gated POST keeps computing a fresh analysis every time, as it
-    // always has — changing that would be a real behavior change to an already-shipped, lead-
-    // capturing flow, not something this refactor should introduce on its own.
-    private async Task<byte[]> GenerateViabilityReportPdfAsync(Listing listing, bool isAuthenticated, bool useCache, CancellationToken cancellationToken)
-    {
-        var analysis = useCache
-            ? await _cache.GetOrCreateAsync(ViabilityPreviewCacheKey(listing.Id), async entry =>
-              {
-                  entry.AbsoluteExpirationRelativeToNow = ViabilityPreviewCacheDuration;
-                  return await _viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
-              })
-            : await _viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
-
-        var mapImage = await _staticMap.GetStaticMapAsync(listing.Latitude, listing.Longitude, BuildMapMarkers(analysis), cancellationToken);
-        return _viabilityReportPdf.Generate(listing.ToDto(isAuthenticated: isAuthenticated), analysis, mapImage);
-    }
-
-    // GET /api/listings/5/residential-analysis-preview — the house/apartment counterpart to
-    // GetViabilityPreview above: free, ungated, anonymous. Reuses the "viability" rate-limit
-    // policy (same cost profile — a handful of DB queries plus an AGEB/Overpass-backed
-    // appreciation lookup per request).
-    [EnableRateLimiting("viability")]
-    [HttpGet("{id:guid}/residential-analysis-preview")]
-    public async Task<ActionResult<ResidentialAnalysisDto>> GetResidentialAnalysisPreview(Guid id, CancellationToken cancellationToken)
-    {
-        var listing = await LoadResidentialEligibleListingAsync(id, cancellationToken);
-        if (listing is null) return NotFound();
-
-        var analysis = await _cache.GetOrCreateAsync(ResidentialAnalysisCacheKey(id), async entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = ResidentialAnalysisCacheDuration;
-            return await _residentialAnalysis.AnalyzeAsync(listing, cancellationToken);
-        });
-
-        return Ok(analysis);
-    }
-
-    // GET /api/listings/5/residential-analysis-pdf — same no-lead-capture pattern as
-    // GetViabilityReportPdf above.
-    [EnableRateLimiting("fact-sheet")]
-    [HttpGet("{id:guid}/residential-analysis-pdf")]
-    public async Task<IActionResult> GetResidentialAnalysisPdf(Guid id, CancellationToken cancellationToken)
-    {
-        var listing = await LoadResidentialEligibleListingAsync(id, cancellationToken);
-        if (listing is null) return NotFound();
-
-        var analysis = await _cache.GetOrCreateAsync(ResidentialAnalysisCacheKey(id), async entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = ResidentialAnalysisCacheDuration;
-            return await _residentialAnalysis.AnalyzeAsync(listing, cancellationToken);
-        });
-
-        var pdfBytes = _residentialAnalysisPdf.Generate(listing.ToDto(isAuthenticated: false), analysis);
-        _logger.LogInformation("Anonymous residential-analysis PDF downloaded for listing {ListingId}", id);
-        return File(pdfBytes, "application/pdf", $"analisis-residencial-{listing.Id}.pdf");
-    }
-
-    private async Task<Listing?> LoadResidentialEligibleListingAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var listing = await _db.Listings
-            .AsNoTracking()
-            .Include(l => l.Address)
-            .Include(l => l.Images)
-            .Include(l => l.Owner)
-            .FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
-        return listing is not null && listing.IsResidentialAnalysisEligible() ? listing : null;
-    }
-
-    private static ViabilityLotContext BuildLotContext(Listing listing) => new(
-        FrontageMeters: (double?)listing.FrontageWidthMeters,
-        LotSizeSqm: (double?)listing.LotSizeSqm,
-        IsCornerLot: listing.IsCornerLot,
-        HasPavedStreet: listing.HasPavedStreet,
-        HasVehicleAccess: listing.HasVehicleAccess,
-        LandUseCategoryName: listing.LandUseCategory?.Name,
-        HasPotableWater: listing.HasPotableWater,
-        HasDrainage: listing.HasDrainage,
-        HasElectricity: listing.HasElectricity,
-        Topography: listing.Topography,
-        IsFloodRiskZone: listing.IsFloodRiskZone,
-        IsFreeOfLiens: listing.IsFreeOfLiens,
-        HasPropertyTaxDebt: listing.HasPropertyTaxDebt,
-        HasWaterDebt: listing.HasWaterDebt,
-        PrimaryVialidadType: listing.PrimaryVialidadType,
-        CusCoefficient: (double?)listing.CusCoefficient,
-        StreetFrontageCount: listing.StreetFrontageCount,
-        MaxHeightMeters: (double?)listing.MaxHeightMeters,
-        ParkingSpaces: listing.ParkingSpaces,
-        LotShape: listing.LotShape,
-        AccessPointLatitude: listing.AccessPointLatitude,
-        AccessPointLongitude: listing.AccessPointLongitude);
-
-    // One-time (or rerun-as-needed) backfill for listings published before this feature shipped —
-    // RecomputeViabilityMatchesAsync only ever runs from Create/Update, so anything already live
-    // has zero stored matches until it's next edited. Admin-only operational tool, not part of the
-    // regular owner publish/edit flow.
-    //
-    // Fires the actual work in the background (IServiceScopeFactory, not this request's own _db)
-    // and returns immediately — confirmed live that running it inline instead blocks the response
-    // long enough (dozens of listings × several external API calls each) for CloudFront's own
-    // timeout to kill the connection partway through, which leaves an admin with no way to tell
-    // whether it actually finished, and silently stops the loop for whatever listings hadn't been
-    // reached yet. A background Task survives that disconnect; this controller instance (and its
-    // request-scoped _db) does not, which is exactly why it needs its own scope instead.
-    [Authorize(Roles = "Admin")]
-    [HttpPost("backfill-viability-matches")]
-    public async Task<IActionResult> BackfillViabilityMatches()
-    {
-        var listingIds = await _db.Listings
-            .Where(l => l.Status == ListingStatus.Active
-                && Listing.ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
-                && (!Listing.CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
-                    || (!EF.Functions.ILike(l.Title, "%fraccionamiento%") && !EF.Functions.ILike(l.Description, "%fraccionamiento%"))))
-            .Select(l => l.Id)
-            .ToListAsync();
-
-        // The query above only ever recomputes eligible listings — a listing that just became
-        // ineligible (e.g. a house edited to mention "fraccionamiento", or no longer Active) is
-        // silently skipped, leaving its old ListingViabilityMatch rows in place forever unless
-        // it happens to be edited again. Purge those stale rows for every *in*eligible listing
-        // up front, synchronously (pure DB delete, no external calls, so no need to run it in the
-        // background like the recompute below).
-        await _db.ListingViabilityMatches
-            .Where(m => _db.Listings.Any(l => l.Id == m.ListingId
-                && (l.Status != ListingStatus.Active
-                    || !Listing.ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
-                    || (Listing.CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
-                        && (EF.Functions.ILike(l.Title, "%fraccionamiento%") || EF.Functions.ILike(l.Description, "%fraccionamiento%"))))))
-            .ExecuteDeleteAsync();
-
-        _ = Task.Run(async () =>
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var viabilityAnalysis = scope.ServiceProvider.GetRequiredService<IViabilityAnalysisService>();
-            var logger = scope.ServiceProvider.GetRequiredService<ILogger<ListingsController>>();
-
-            foreach (var id in listingIds)
-            {
-                var listing = await db.Listings.AsNoTracking().Include(l => l.LandUseCategory).FirstOrDefaultAsync(l => l.Id == id);
-                if (listing is null) continue;
-                await RecomputeViabilityMatchesAsync(db, viabilityAnalysis, logger, listing, CancellationToken.None);
-            }
-
-            logger.LogInformation("Viability-match backfill finished: {Count} listings processed", listingIds.Count);
-        });
-
-        return Accepted(new { message = "Backfill started in the background — check the logs for completion.", count = listingIds.Count });
-    }
-
-    // 80, not some other cutoff — the user's own ask ("terrenos que en el análisis de viabilidad
-    // comercial quedan con 80% o más") is the one place this threshold is specified; nothing in
-    // BusinessTypeCriteria itself suggests a number, so this is deliberately NOT read from there.
-    private const int ViabilityMatchThreshold = 80;
-
-    // Best-effort, same reasoning as NotifySavedSearchesAsync/SendFactSheetPdfAsync below: the
-    // listing is already saved, so a failure in this fan-out (the same DENUE/Overpass/Google
-    // Routes calls the on-demand viability-report page makes) must never turn a successful
-    // publish/edit into an error response. Deliberately catches everything, not a filtered list —
-    // same reasoning as SendFactSheetPdfAsync's own catch-all.
-    //
-    // Replaces every stored match for this listing rather than diffing adds/updates/removes
-    // separately — simpler, and cheap at this scale (at most one row per BusinessTypeCriteria row,
-    // ~25 today).
-    // static + explicit db/viabilityAnalysis/logger params (not this controller's own _db/
-    // _viabilityAnalysis/_logger) so BackfillViabilityMatches below can call this from a
-    // background Task running in its own DI scope, well after the controller instance that
-    // started it (and the HTTP request's own scoped _db) has already been disposed.
-    private static async Task RecomputeViabilityMatchesAsync(
-        ApplicationDbContext db,
-        IViabilityAnalysisService viabilityAnalysis,
-        ILogger logger,
-        Listing listing,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            // Cleanup runs regardless of eligibility: an edit that changes PropertyType away from
-            // Land/Commercial (e.g. to House) must still drop whatever matches an earlier, eligible
-            // version of this listing had — otherwise they'd linger forever and keep this listing
-            // showing up under a "viable para X" filter it no longer qualifies for.
-            var existing = await db.ListingViabilityMatches.Where(m => m.ListingId == listing.Id).ToListAsync(cancellationToken);
-            db.ListingViabilityMatches.RemoveRange(existing);
-
-            if (listing.IsCommercialViabilityEligible())
-            {
-                var analysis = await viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
-                foreach (var business in analysis.Businesses.Where(b => b.Score >= ViabilityMatchThreshold))
-                {
-                    db.ListingViabilityMatches.Add(new ListingViabilityMatch
-                    {
-                        ListingId = listing.Id,
-                        BusinessTypeKey = business.Key,
-                        Score = business.Score
-                    });
-                }
-            }
-
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to recompute viability matches for listing {ListingId}", listing.Id);
-        }
-    }
-
-    // Mirrors the interactive viability-report page's own marker color scheme
-    // (viability-report-page.component.ts's CATEGORY_ICONS), keyed by PoiCategoryResultDto.Key
-    // (stable, unlike DisplayName) so the PDF's static map and the live page read as the same
-    // product, not two different visualizations of the same data.
-    private static readonly Dictionary<string, string> PoiCategoryMarkerColors = new()
-    {
-        ["escuela"] = "blue",
-        ["centroComercial"] = "purple",
-        ["hospital"] = "red",
-        ["gasolinera"] = "yellow"
-    };
-    private const string TransitMarkerColor = "green";
-
-    private static List<StaticMapMarker> BuildMapMarkers(ViabilityAnalysisDto analysis)
-    {
-        var markers = new List<StaticMapMarker>();
-        foreach (var categoria in analysis.PoiProximity)
-        {
-            var color = PoiCategoryMarkerColors.GetValueOrDefault(categoria.Key, "gray");
-            foreach (var ejemplo in categoria.Ejemplos)
-            {
-                markers.Add(new StaticMapMarker(ejemplo.Lat, ejemplo.Lng, color));
-            }
-        }
-        foreach (var stop in analysis.NearbyTransit)
-        {
-            markers.Add(new StaticMapMarker(stop.Lat, stop.Lng, TransitMarkerColor));
-        }
-        foreach (var road in analysis.NearbyRoads)
-        {
-            markers.Add(new StaticMapMarker(road.Lat, road.Lng, "orange"));
-        }
-        return markers;
-    }
-
-    // POST /api/listings/5/viability-report — the gated half: captures the lead (same "answer a
-    // few questions, get the PDF" shape as InquiriesController.Create, but anonymous — a lead
-    // magnet has to work for a visitor with no account), emails the full report, AND hands the
-    // same PDF back in the response body so the page can also offer an immediate download —
-    // the lead is already captured either way, so there's no reason to make them wait on an
-    // email just to see the document they were promised. Also leaves an Inquiry row (SenderId
-    // null — there's no account) so the listing owner sees "someone requested a viability
-    // report" in their own Inquiries inbox, same as any other lead.
-    [EnableRateLimiting("fact-sheet")]
-    [HttpPost("{id:guid}/viability-report")]
-    public async Task<IActionResult> RequestViabilityReport(Guid id, ViabilityReportRequestDto dto, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(dto.Name) || string.IsNullOrWhiteSpace(dto.Email))
-            return BadRequest(new { message = "Name and email are required." });
-
-        var listing = await LoadViabilityEligibleListingAsync(id, cancellationToken);
-        if (listing is null) return NotFound();
-
-        _db.Inquiries.Add(new Inquiry
-        {
-            ListingId = listing.Id,
-            SenderId = null,
-            SenderName = dto.Name,
-            SenderEmail = dto.Email,
-            SenderPhone = dto.Phone,
-            Message = "Solicitó el Reporte de Viabilidad Comercial de este terreno."
-        });
-        await _db.SaveChangesAsync(cancellationToken);
-
-        var pdfBytes = await GenerateViabilityReportPdfAsync(listing, isAuthenticated: true, useCache: false, cancellationToken);
-
-        // Best-effort, same reasoning as SendFactSheetPdfAsync: the lead is already captured
-        // (the Inquiry above) and the PDF is returned to the caller regardless, so a failure
-        // sending the email must never turn into an error response for this request.
-        await SendViabilityReportPdfAsync(dto.Email, dto.Name, listing, pdfBytes);
-
-        return File(pdfBytes, "application/pdf", $"viabilidad-comercial-{listing.Id}.pdf");
-    }
-
-    private async Task SendViabilityReportPdfAsync(string toEmail, string toName, Listing listing, byte[] pdfBytes)
-    {
-        try
-        {
-            var subject = $"Reporte de Viabilidad Comercial: {listing.Title}";
-            var body =
-                "Gracias por tu interés en este predio:\n\n" +
-                $"{listing.Title}\n{listing.Address!.ToEmailLine()}\n\n" +
-                "Adjuntamos el reporte de viabilidad comercial en PDF: qué tan apto es este terreno para distintos giros de negocio y por qué.";
-            var fileName = $"viabilidad-comercial-{listing.Id}.pdf";
-            await _emailService.SendAsync(toEmail, toName, subject, body, new EmailAttachment(pdfBytes, fileName, "application/pdf"));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to send viability-report email to {Email} for listing {ListingId}", toEmail, listing.Id);
-        }
-    }
-
     // GET /api/listings/5/price-history — oldest first, so the frontend can render it as a
     // timeline (or compute deltas between consecutive entries) without re-sorting.
     [HttpGet("{id:guid}/price-history")]
@@ -1114,33 +440,6 @@ public class ListingsController : ControllerBase
             .ToListAsync();
 
         return Ok(history);
-    }
-
-    // Same city, listing type, and property type, ranked by how close the price is — a cheap
-    // stand-in for a real recommendation engine, matching what the listing detail page's
-    // "similar properties" section actually needs.
-    [HttpGet("{id:guid}/similar")]
-    public async Task<ActionResult<List<ListingDto>>> GetSimilar(Guid id)
-    {
-        var listing = await _db.Listings.AsNoTracking().Include(l => l.Address).FirstOrDefaultAsync(l => l.Id == id);
-        if (listing is null) return NotFound();
-
-        var similar = await _db.Listings
-            .AsNoTracking()
-            .Include(l => l.Images)
-            .Include(l => l.Owner)
-            .Include(l => l.Address)
-            .Where(l => l.Id != id
-                && l.Status == ListingStatus.Active
-                && l.ListingType == listing.ListingType
-                && l.PropertyType == listing.PropertyType
-                && l.Address!.CityLower == listing.Address!.CityLower)
-            .OrderBy(l => Math.Abs(l.Price - listing.Price))
-            .Take(4)
-            .Select(l => l.ToDto(User.IsAuthenticated()))
-            .ToListAsync();
-
-        return Ok(similar);
     }
 
     // Listings owned by the current user (for the "My Listings" dashboard)
@@ -1438,7 +737,7 @@ public class ListingsController : ControllerBase
         var createdDto = created.ToDto(isAuthenticated: true);
         // ListingService.create() splices this response straight into the same client-side
         // listings signal the company filter reads, so it needs OwnerCompany just like Search.
-        await AttachOwnerAgentDetailsAsync([createdDto]);
+        await _ownerAgentLookup.AttachOwnerAgentDetailsAsync([createdDto]);
 
         // Best-effort, same as AgentsController's review-notification email: the listing is
         // already saved, so a failure here must never turn into an error response for it. Unlike
@@ -1451,7 +750,7 @@ public class ListingsController : ControllerBase
         // Sequential, not parallel with the notification above: both go through this same scoped
         // _db instance, which isn't thread-safe for concurrent operations (same reasoning as
         // ViabilityAnalysisService.AnalyzeAsync's own sequential _db calls).
-        await RecomputeViabilityMatchesAsync(_db, _viabilityAnalysis, _logger, created, cancellationToken);
+        await ViabilityMatchRecomputer.RecomputeAsync(_db, _viabilityAnalysis, _logger, created, cancellationToken);
 
         return CreatedAtAction(nameof(GetById), new { id = listing.Id }, createdDto);
     }
@@ -1644,15 +943,15 @@ public class ListingsController : ControllerBase
         // The lot-context fields this edit may have just changed (frontage, utilities, land use,
         // etc.) all feed BuildLotContext/AnalyzeAsync above — a stale cached score would otherwise
         // outlive the edit for up to ViabilityPreviewCacheDuration.
-        _cache.Remove(ViabilityPreviewCacheKey(id));
+        _cache.Remove(ViabilityPreviewCache.Key(id));
 
         // Same reasoning as Create: sequential, not parallel with anything else touching _db.
-        await RecomputeViabilityMatchesAsync(_db, _viabilityAnalysis, _logger, listing, cancellationToken);
+        await ViabilityMatchRecomputer.RecomputeAsync(_db, _viabilityAnalysis, _logger, listing, cancellationToken);
 
         var updatedDto = listing.ToDto(isAuthenticated: true);
         // Same reason as Create: ListingService.update() splices this response into the
         // client-side listings signal, overwriting whatever OwnerCompany Search had attached.
-        await AttachOwnerAgentDetailsAsync([updatedDto]);
+        await _ownerAgentLookup.AttachOwnerAgentDetailsAsync([updatedDto]);
         return Ok(updatedDto);
     }
 
@@ -1690,10 +989,10 @@ public class ListingsController : ControllerBase
         await _db.SaveChangesAsync();
         // Lat/lng feed AnalyzeAsync directly — moving the pin anywhere invalidates every signal
         // the cached analysis computed from the old position.
-        _cache.Remove(ViabilityPreviewCacheKey(id));
+        _cache.Remove(ViabilityPreviewCache.Key(id));
 
         var updatedDto = listing.ToDto(isAuthenticated: true);
-        await AttachOwnerAgentDetailsAsync([updatedDto]);
+        await _ownerAgentLookup.AttachOwnerAgentDetailsAsync([updatedDto]);
         return Ok(updatedDto);
     }
 
@@ -1740,7 +1039,7 @@ public class ListingsController : ControllerBase
             .Include(l => l.Address)
             .FirstAsync(l => l.Id == id);
         var updatedDto = updated.ToDto(isAuthenticated: true);
-        await AttachOwnerAgentDetailsAsync([updatedDto]);
+        await _ownerAgentLookup.AttachOwnerAgentDetailsAsync([updatedDto]);
         return Ok(updatedDto);
     }
 
@@ -1777,7 +1076,7 @@ public class ListingsController : ControllerBase
             .Include(l => l.Address)
             .FirstAsync(l => l.Id == id);
         var updatedDto = updated.ToDto(isAuthenticated: true);
-        await AttachOwnerAgentDetailsAsync([updatedDto]);
+        await _ownerAgentLookup.AttachOwnerAgentDetailsAsync([updatedDto]);
         return Ok(updatedDto);
     }
 
@@ -1848,7 +1147,7 @@ public class ListingsController : ControllerBase
         }
 
         var updatedDto = listing.ToDto(isAuthenticated: true);
-        await AttachOwnerAgentDetailsAsync([updatedDto]);
+        await _ownerAgentLookup.AttachOwnerAgentDetailsAsync([updatedDto]);
         return Ok(updatedDto);
     }
 
