@@ -768,12 +768,6 @@ public class AgentsController : ControllerBase
         public int TotalCount { get; set; }
     }
 
-    // Shown instead of the real email/phone to anyone who hasn't signed in — never sent at all
-    // in that case, not just hidden by the frontend's CSS blur, so the real value never reaches
-    // an anonymous visitor's network tab/devtools either.
-    private const string RedactedEmail = "•••••••@•••••.com";
-    private const string RedactedPhone = "••• ••• ••••";
-
     // Always builds a brand-new AgentDto rather than mutating the cached CachedAgentProfile in
     // place — IMemoryCache hands back the same shared instance to every caller, so writing
     // IsOwnProfile onto it directly would leak one caller's identity into every other caller's
@@ -786,8 +780,8 @@ public class AgentsController : ControllerBase
         Id = cached.Id,
         IsOwnProfile = isOwnProfile,
         Name = cached.Name,
-        Email = isAuthenticated ? cached.Email : RedactedEmail,
-        Phone = isAuthenticated ? cached.Phone : RedactedPhone,
+        Email = ContactRedaction.Email(cached.Email, isAuthenticated)!,
+        Phone = ContactRedaction.Phone(cached.Phone, isAuthenticated)!,
         Company = cached.Company,
         Companies = cached.Companies,
         IsIndependent = cached.IsIndependent,

@@ -446,18 +446,13 @@ public class OwnersController : ControllerBase
         public int TotalCount { get; set; }
     }
 
-    // Same redaction constants/reasoning as AgentsController — the real value is never sent to an
-    // anonymous caller, not just hidden by CSS.
-    private const string RedactedEmail = "•••••••@•••••.com";
-    private const string RedactedPhone = "••• ••• ••••";
-
     private static OwnerDto ToPublicDto(CachedOwnerProfile cached, bool isOwnProfile, bool isAuthenticated) => new()
     {
         Id = cached.Id,
         IsOwnProfile = isOwnProfile,
         Name = cached.Name,
-        Email = isAuthenticated ? cached.Email : RedactedEmail,
-        Phone = isAuthenticated ? cached.Phone : RedactedPhone,
+        Email = ContactRedaction.Email(cached.Email, isAuthenticated)!,
+        Phone = ContactRedaction.Phone(cached.Phone, isAuthenticated)!,
         PhotoUrl = cached.PhotoUrl,
         Bio = cached.Bio,
         PropertiesCount = cached.PropertiesCount,

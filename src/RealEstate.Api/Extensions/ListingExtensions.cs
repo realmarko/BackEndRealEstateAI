@@ -5,17 +5,6 @@ namespace RealEstate.Api.Extensions;
 
 public static class ListingExtensions
 {
-    // Shown instead of the owner's real email to anyone who hasn't signed in — never sent at all
-    // in that case, not just hidden by the frontend's CSS blur. Mirrors AgentsController's
-    // RedactedEmail; kept as its own copy since the two aren't allowed to share a project
-    // reference in either direction.
-    private const string RedactedOwnerEmail = "•••••••@•••••.com";
-
-    // Same redaction rule, applied to the free-text owner-contact fields (ListingsController.
-    // UpdateOwnerContact) for the same reason: an anonymous visitor must never receive the real
-    // email/phone in the response body, not just have it hidden by the frontend's CSS blur.
-    private const string RedactedOwnerContactPhone = "••• ••• ••••";
-
     /// <summary>Maps a Listing entity (with its Images, Owner, and Address loaded) to the API's
     /// ListingDto shape. Shared by ListingsController, AgentsController, FavoritesController, and
     /// FraccionamientosController so all four return listings in exactly the same shape.
@@ -41,8 +30,8 @@ public static class ListingExtensions
         BrokerageId = l.BrokerageId,
         HideAgentContact = l.HideAgentContact,
         OwnerContactName = l.OwnerContactName,
-        OwnerContactPhone = isAuthenticated || l.OwnerContactPhone is null ? l.OwnerContactPhone : RedactedOwnerContactPhone,
-        OwnerContactEmail = isAuthenticated || l.OwnerContactEmail is null ? l.OwnerContactEmail : RedactedOwnerEmail,
+        OwnerContactPhone = ContactRedaction.Phone(l.OwnerContactPhone, isAuthenticated),
+        OwnerContactEmail = ContactRedaction.Email(l.OwnerContactEmail, isAuthenticated),
         Latitude = l.Latitude,
         Longitude = l.Longitude,
         Bedrooms = l.Bedrooms,
@@ -114,7 +103,7 @@ public static class ListingExtensions
         CadastralValue = l.CadastralValue,
         OwnerId = l.OwnerId,
         OwnerName = l.Owner is null ? string.Empty : $"{l.Owner.FirstName} {l.Owner.LastName}",
-        OwnerEmail = isAuthenticated ? (l.Owner?.Email ?? string.Empty) : RedactedOwnerEmail,
+        OwnerEmail = ContactRedaction.Email(l.Owner?.Email ?? string.Empty, isAuthenticated) ?? string.Empty,
         CreatedAt = l.CreatedAt,
         ImageUrls = l.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).ToList(),
         ViewCount = l.ViewCount,
