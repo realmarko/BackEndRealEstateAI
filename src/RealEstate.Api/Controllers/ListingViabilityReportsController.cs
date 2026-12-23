@@ -216,7 +216,8 @@ public class ListingViabilityReportsController : ControllerBase
             .Where(l => l.Status == ListingStatus.Active
                 && Listing.ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
                 && (!Listing.CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
-                    || (!EF.Functions.ILike(l.Title, "%fraccionamiento%") && !EF.Functions.ILike(l.Description, "%fraccionamiento%"))))
+                    || (l.LotSizeSqm >= Listing.MinHouseLotSizeSqm
+                        && !EF.Functions.ILike(l.Title, "%fraccionamiento%") && !EF.Functions.ILike(l.Description, "%fraccionamiento%"))))
             .Select(l => l.Id)
             .ToListAsync();
 
@@ -231,7 +232,8 @@ public class ListingViabilityReportsController : ControllerBase
                 && (l.Status != ListingStatus.Active
                     || !Listing.ViabilityEligiblePropertyTypes.Contains(l.PropertyType)
                     || (Listing.CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
-                        && (EF.Functions.ILike(l.Title, "%fraccionamiento%") || EF.Functions.ILike(l.Description, "%fraccionamiento%"))))))
+                        && (l.LotSizeSqm == null || l.LotSizeSqm < Listing.MinHouseLotSizeSqm
+                            || EF.Functions.ILike(l.Title, "%fraccionamiento%") || EF.Functions.ILike(l.Description, "%fraccionamiento%"))))))
             .ExecuteDeleteAsync();
 
         _ = Task.Run(async () =>

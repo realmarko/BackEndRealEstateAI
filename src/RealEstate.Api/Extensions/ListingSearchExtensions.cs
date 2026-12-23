@@ -27,7 +27,9 @@ public static class ListingSearchExtensions
         if (q.BrokerageId.HasValue)
             query = query.Where(l => l.BrokerageId == q.BrokerageId);
         if (!string.IsNullOrWhiteSpace(q.ViableForBusinessType))
-            query = query.Where(l => l.ViabilityMatches.Any(m => m.BusinessTypeKey == q.ViableForBusinessType));
+            query = query.Where(l => l.ViabilityMatches.Any(m => m.BusinessTypeKey == q.ViableForBusinessType)
+                && (!Listing.CommercialViabilityHousePropertyTypes.Contains(l.PropertyType)
+                    || l.LotSizeSqm >= Listing.MinHouseLotSizeSqm));
         if (q.CornerLot.HasValue)
             query = query.Where(l => l.IsCornerLot == q.CornerLot);
         if (q.VialidadType.HasValue)

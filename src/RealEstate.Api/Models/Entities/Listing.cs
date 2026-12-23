@@ -247,6 +247,10 @@ public class Listing
         PropertyType.Condo
     };
 
+    // A house/condo on less land than this (or with none recorded) is too small to host a business
+    // (explicit user request, 2026-12-23). Land and commercial types have no minimum.
+    public const int MinHouseLotSizeSqm = 200;
+
     // Property types the "Reporte de Análisis Residencial" applies to — mirrors the frontend's
     // own HOUSE_OR_APARTMENT_PROPERTY_TYPES (listing.model.ts) exactly, same reasoning as
     // ViabilityEligiblePropertyTypes above.
@@ -267,6 +271,7 @@ public class Listing
     {
         if (!ViabilityEligiblePropertyTypes.Contains(PropertyType)) return false;
         if (!CommercialViabilityHousePropertyTypes.Contains(PropertyType)) return true;
+        if (LotSizeSqm is not >= MinHouseLotSizeSqm) return false;
         return !MentionsFraccionamiento(Title) && !MentionsFraccionamiento(Description);
     }
 

@@ -109,6 +109,8 @@ public static class ListingExtensions
         ViewCount = l.ViewCount,
         // Every stored row already cleared the 80% threshold (see ListingViabilityMatch's own
         // comment) — nothing here needs a Score >= 80 check of its own.
-        ViableForBusinessTypes = l.ViabilityMatches.Select(m => m.BusinessTypeKey).ToList()
+        ViableForBusinessTypes = l.IsCommercialViabilityEligible()
+            ? l.ViabilityMatches.Select(m => m.BusinessTypeKey).ToList()
+            : []
     };
 }
