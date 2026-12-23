@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RealEstate.Api.Data;
@@ -20,7 +21,9 @@ public class PropertiesController : ControllerBase
         _s3Service = s3Service;
     }
 
+    // Legacy catalogue the site no longer calls; it was open to anyone, uploads to S3 included.
     [HttpPost]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<Property>> CreateProperty(
         [FromForm] CreatePropertyDto dto,
         [FromForm] List<IFormFile> images)
