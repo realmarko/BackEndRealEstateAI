@@ -1,3 +1,4 @@
+using RealEstate.Api.Extensions;
 using System.Text;
 using Amazon.ElasticBeanstalk;
 using Amazon.Extensions.NETCore.Setup;
@@ -278,12 +279,15 @@ builder.Services.AddScoped<IRefreshTokenService, RefreshTokenService>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("contact", limiterOptions =>
-    {
-        limiterOptions.PermitLimit = 5;
-        limiterOptions.Window = TimeSpan.FromMinutes(1);
-        limiterOptions.QueueLimit = 0;
-    });
+    // Per-IP: a site-wide window let 5 inquiries a minute block every other visitor's.
+    options.AddPolicy("contact", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        factory: _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
     // Per-IP: an anonymous write endpoint (POST /api/errors) is exactly the shape that gets
     // abused to flood a database/Sentry quota — a global window would let one bad actor block
     // every real visitor's own error reports too.
@@ -516,6 +520,12 @@ if (app.Environment.IsDevelopment())
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<RealEstateDbContext>().Database.MigrateAsync();
+}
+
+// First, so logging and rate limiting see the visitor's address.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseForwardedHeaders(CloudFrontForwardedHeaders.Options(await CloudFrontForwardedHeaders.LoadRangesAsync(app.Logger)));
 }
 
 app.UseMiddleware<GlobalExceptionMiddleware>();

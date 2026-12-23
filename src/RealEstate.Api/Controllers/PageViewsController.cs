@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using RealEstate.Api.Extensions;
 using RealEstate.Api.Data;
 using RealEstate.Api.Models.DTOs;
 using RealEstate.Api.Models.Entities;
@@ -40,7 +41,7 @@ public class PageViewsController : ControllerBase
         if (dto.PathPattern.Length > MaxFieldLength || dto.Path.Length > MaxFieldLength)
             return BadRequest(new { message = "pathPattern or path is too long." });
 
-        _db.PageViews.Add(new PageView { PathPattern = dto.PathPattern, Path = dto.Path });
+        _db.PageViews.Add(new PageView { PathPattern = dto.PathPattern, Path = SecretRedaction.Redact(dto.Path) });
         await _db.SaveChangesAsync();
 
         return NoContent();

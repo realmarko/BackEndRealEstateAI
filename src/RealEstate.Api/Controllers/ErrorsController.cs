@@ -44,6 +44,10 @@ public class ErrorsController : ControllerBase
         if (dto.Section.Length > MaxSectionLength || dto.Message.Length > MaxMessageLength)
             return BadRequest(new { message = "section or message is too long." });
 
+        dto.Section = SecretRedaction.Redact(dto.Section);
+        dto.Message = SecretRedaction.Redact(dto.Message);
+        if (dto.Stack is not null) dto.Stack = SecretRedaction.Redact(dto.Stack);
+
         SentrySdk.CaptureMessage($"[frontend] {dto.Message}", scope =>
         {
             scope.SetTag("section", dto.Section);
