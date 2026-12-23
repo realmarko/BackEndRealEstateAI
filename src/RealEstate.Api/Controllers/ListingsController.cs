@@ -107,26 +107,24 @@ public class ListingsController : ControllerBase
             .Where(l => l.Status == ListingStatus.Active)
             .AsQueryable();
 
-        if (!string.IsNullOrWhiteSpace(q.City))
-            query = query.Where(l => l.Address!.CityLower == q.City!.ToLower());
-        if (q.ListingType.HasValue)
-            query = query.Where(l => l.ListingType == q.ListingType);
-        if (q.PropertyType.HasValue)
-            query = query.Where(l => l.PropertyType == q.PropertyType);
-        if (q.MinPrice.HasValue)
-            query = query.Where(l => l.Price >= q.MinPrice);
-        if (q.MaxPrice.HasValue)
-            query = query.Where(l => l.Price <= q.MaxPrice);
-        if (q.MinBedrooms.HasValue)
-            query = query.Where(l => l.Bedrooms >= q.MinBedrooms);
-        if (q.MinBathrooms.HasValue)
-            query = query.Where(l => l.Bathrooms >= q.MinBathrooms);
+        query = query.ApplyFilters(q);
 
-        if (q.BrokerageId.HasValue)
-            query = query.Where(l => l.BrokerageId == q.BrokerageId);
-
-        if (!string.IsNullOrWhiteSpace(q.ViableForBusinessType))
-            query = query.Where(l => l.ViabilityMatches.Any(m => m.BusinessTypeKey == q.ViableForBusinessType));
+        if (!string.IsNullOrWhiteSpace(q.Company))
+        {
+            // Same "primary brokerage, else oldest" rule as Agent.Company, which is what each
+            // listing's OwnerCompany shows.
+            var company = q.Company.Trim().ToLower();
+            var ownerIds = await _agentsDb.Agents
+                .Where(a => a.UserId != null && a.AgentBrokerages
+                    .OrderByDescending(ab => ab.IsPrimary)
+                    .ThenBy(ab => ab.JoinedAt)
+                    .Select(ab => ab.Brokerage!.Name.ToLower())
+                    .FirstOrDefault()!
+                    .Contains(company))
+                .Select(a => a.UserId!.Value)
+                .ToListAsync();
+            query = query.Where(l => ownerIds.Contains(l.OwnerId));
+        }
 
         // Google Maps viewport bounding box filter (pan/zoom search)
         if (q.SwLat.HasValue && q.SwLng.HasValue && q.NeLat.HasValue && q.NeLng.HasValue)
@@ -161,6 +159,8 @@ public class ListingsController : ControllerBase
 
         var items = await query
             .OrderByDescending(l => l.CreatedAt)
+            // Tie-breaker: without it, rows sharing a CreatedAt can repeat or vanish across pages.
+            .ThenBy(l => l.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(l => l.ToDto(isAuthenticated))

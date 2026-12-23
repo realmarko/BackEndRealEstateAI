@@ -380,6 +380,20 @@ public class ListingSearchQuery
     // comment for why nothing lower is ever stored).
     public string? ViableForBusinessType { get; set; }
 
+    public bool? CornerLot { get; set; }
+    public VialidadType? VialidadType { get; set; }
+    public bool? AcceptsCashPayment { get; set; }
+    public bool? AcceptsBankFinancing { get; set; }
+    public bool? AcceptsInfonavitFovissste { get; set; }
+
+    // Case-insensitive substring of the title or any part of the address.
+    [MaxLength(100)]
+    public string? Search { get; set; }
+
+    // Case-insensitive substring of the owner agent's primary brokerage name (OwnerCompany).
+    [MaxLength(100)]
+    public string? Company { get; set; }
+
     // Optional Google Maps viewport bounding box, used when the user pans/zooms the map
     public double? SwLat { get; set; }
     public double? SwLng { get; set; }
