@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
+using Polly.CircuitBreaker;
 
 namespace RealEstate.Api.Services;
 
@@ -19,7 +20,10 @@ public static class ExternalApiResilienceExtensions
 {
     public static IHttpClientBuilder AddExternalApiResilience(this IHttpClientBuilder builder)
     {
-        builder.AddResilienceHandler("external-api", pipelineBuilder =>
+        // Added first so it wraps the pipeline below.
+        builder.AddHttpMessageHandler(() => new BrokenCircuitAsHttpError());
+
+        var resilience = builder.AddResilienceHandler("external-api", pipelineBuilder =>
         {
             // Retry — gated on the request method, not just the failure shape: GooglePlacesService,
             // ListingDraftParsingService and others in this list issue POST (search queries, LLM
@@ -55,7 +59,27 @@ public static class ExternalApiResilienceExtensions
                 BreakDuration = TimeSpan.FromSeconds(15)
             });
         });
+
+        // One breaker per host: Overpass has several mirrors behind the same client.
+        resilience.SelectPipelineByAuthority();
         return builder;
+    }
+
+    // Callers degrade on HttpRequestException; Polly's own exception would slip past all of those
+    // catches and turn a best-effort lookup into a 500.
+    private sealed class BrokenCircuitAsHttpError : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+            catch (BrokenCircuitException ex)
+            {
+                throw new HttpRequestException("External API temporarily unavailable.", ex);
+            }
+        }
     }
 
     private static bool IsIdempotentMethod(HttpMethod? method) =>
