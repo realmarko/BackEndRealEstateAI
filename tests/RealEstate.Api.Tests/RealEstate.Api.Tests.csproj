@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="coverlet.collector" Version="10.1.1" />
     <!-- Pinned to 7.x (last Apache-2.0 release before FluentAssertions' v8 commercial-license
          change) — this is a commercial app, and 8.x requires a paid license past a revenue
          threshold. -->
