@@ -379,6 +379,11 @@ public class ListingsController : ControllerBase
         if (listing is null) return NotFound();
 
         var dto = listing.ToDto(User.IsAuthenticated());
+        // The detail page shows one contact email to anonymous visitors too: the owner's contact
+        // when the agent card is hidden, the listing account's otherwise. Only that one, and only
+        // here: list endpoints keep redacting, so emails can't be harvested a page at a time.
+        if (listing.HideAgentContact) dto.OwnerContactEmail = listing.OwnerContactEmail;
+        else dto.OwnerEmail = listing.Owner?.Email ?? string.Empty;
         await _ownerAgentLookup.AttachOwnerAgentDetailsAsync([dto]);
         return Ok(dto);
     }

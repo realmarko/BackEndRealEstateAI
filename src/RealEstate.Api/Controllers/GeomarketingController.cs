@@ -87,7 +87,7 @@ public class GeomarketingController : ControllerBase
     };
 
     // searchTerm values that name one specific chain rather than a generic Places "type" —
-    // these go through a text search (SearchNearbyAsync, matched by name) instead of
+    // these go through a text search (SearchNearbyAsync, then ChainNameFilter by name) instead of
     // PlacesCountTypes' type-only lookup. "tienda 3b" was wrongly in PlacesCountTypes pointing at
     // the generic "convenience_store" type (found 2026-12-19: a listing showed "15 Tiendas 3B en
     // 0.5 km" when DENUE/the viability report's own text-search check found at most 1 — the type
@@ -248,7 +248,7 @@ public class GeomarketingController : ControllerBase
         try
         {
             var count = isTextSearchTerm
-                ? (await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).Count
+                ? ChainNameFilter.Apply(searchTerm, await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).Count
                 : (await _placesService.SearchNearbyByTypeAsync(PlacesCountTypes[searchTerm], lat, lng, radiusMeters, cancellationToken)).Count;
             return Ok(new BusinessDensityDto { Count = count });
         }
@@ -293,7 +293,7 @@ public class GeomarketingController : ControllerBase
             if (PoiCategoryTypes.TryGetValue(category, out var placeType))
                 results = await _placesService.SearchNearbyByTypeAsync(placeType, lat, lng, radiusMeters, cancellationToken);
             else if (PoiCategoryQueries.TryGetValue(category, out var query))
-                results = await _placesService.SearchNearbyAsync(query, lat, lng, radiusMeters, cancellationToken);
+                results = ChainNameFilter.Apply(query, await _placesService.SearchNearbyAsync(query, lat, lng, radiusMeters, cancellationToken));
             else
                 return BadRequest(new { message = "category is not a supported POI layer." });
 

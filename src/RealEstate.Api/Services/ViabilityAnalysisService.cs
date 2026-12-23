@@ -510,9 +510,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // always apply — unlike e.g. PrefersCornerLot, there's no "this business type doesn't
         // care" case to distinguish from "we don't know." A missing value is reported as
         // unevaluated (Passed = null) rather than omitted, so a visitor can tell "not evaluated"
-        // apart from "evaluated and fine" — but (unlike every other null check) it does NOT count
-        // against the score; only a lot we positively know is too small does that, via
-        // sizeDisqualifiers above.
+        // apart from "evaluated and fine". A missing frontage doesn't count against the score; a
+        // missing lot size disqualifies (see its own branch below), like one known to be too small.
         if (lot.FrontageMeters is { } frontage)
         {
             var passed = frontage >= criterion.MinFrontageMeters;
@@ -566,9 +565,12 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             checks.Add(new ViabilityCheckDto
             {
                 Label = "Superficie del terreno",
-                Passed = null,
-                Detail = "No se pudo evaluar: el predio no tiene registrada su superficie."
+                Passed = false,
+                Detail = "El predio no tiene registrada su superficie de terreno; sin ese dato ningún giro califica."
             });
+            // Unlike every other missing value: each giro has a minimum lot size, and without the
+            // surface there's no telling whether the business would even fit.
+            sizeDisqualifiers.Add("superficie del terreno sin registrar");
         }
 
         // Density/buildable-area — only for criteria that actually care (MinCusRatio set, e.g.
