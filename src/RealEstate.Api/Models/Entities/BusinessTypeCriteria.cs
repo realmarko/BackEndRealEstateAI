@@ -165,4 +165,12 @@ public class BusinessTypeCriteria
     public string? OwnBrandNames { get; set; }
 
     public string Notes { get; set; } = string.Empty;
+
+    // Whether this giro may call Google Places (billed) when DENUE (free) finds nothing.
+    public bool UsesGooglePlaces { get; set; } = true;
+
+    // /mapa's "Saturación de competencia" traffic light: at most Good is green, at most Moderate
+    // is yellow, above it red. Null uses the map's own default.
+    public int? SaturationGoodMax { get; set; }
+    public int? SaturationModerateMax { get; set; }
 }

@@ -51,7 +51,7 @@ public static class ViabilityMatchRecomputer
     // so BackfillViabilityMatches can call this from a background Task running in its own DI scope,
     // well after the controller instance that started it (and the HTTP request's own scoped db)
     // has already been disposed.
-    public static async Task RecomputeAsync(
+    public static async Task<bool> RecomputeAsync(
         ApplicationDbContext db,
         IViabilityAnalysisService viabilityAnalysis,
         ILogger logger,
@@ -82,10 +82,12 @@ public static class ViabilityMatchRecomputer
             }
 
             await db.SaveChangesAsync(cancellationToken);
+            return true;
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Failed to recompute viability matches for listing {ListingId}", listing.Id);
+            return false;
         }
     }
 }

@@ -1094,7 +1094,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             try
             {
-                var establishments = await _denueService.ListNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken);
+                var establishments = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _denueService.ListNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken));
 
                 // DENUE's census lags real openings — confirmed live, 2026-12-01, a Tiendas 3B
                 // that genuinely exists (and shows on Google Maps) wasn't registered in DENUE at
@@ -1108,13 +1108,14 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 // competidores", which would silently clear a hard disqualifier (competitorDisqualifiers,
                 // forces Score to 0) for a competitor we simply never looked for.
                 var placesSkippedByBudget = false;
-                if (establishments.Count == 0)
+                if (establishments.Count == 0 && criterion.UsesGooglePlaces)
                 {
                     if (placesCallBudget.TryConsume())
                     {
                         try
                         {
-                            establishments = await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken);
+                            var places = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken));
+                            establishments = places;
                             if (establishments.Count > 0) competitorsDataSource = "google_places";
                         }
                         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
@@ -1221,7 +1222,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     _logger.LogWarning(ex, "DENUE synergy lookup failed for rule {RuleId}, keyword {Keyword} at {Lat},{Lng}", rule.Id, keyword, lat, lng);
                 }
             }
-            if (nearbyCount == 0 && placesCallBudget.TryConsume())
+            if (nearbyCount == 0 && criterion.UsesGooglePlaces && placesCallBudget.TryConsume())
             {
                 try
                 {

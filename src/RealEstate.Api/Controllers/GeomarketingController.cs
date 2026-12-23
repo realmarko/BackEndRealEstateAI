@@ -73,30 +73,6 @@ public class GeomarketingController : ControllerBase
         ["tiendas3b"] = "Tiendas 3B"
     };
 
-    // Must stay in sync with the frontend's OPPORTUNITY_CATEGORIES (map-view.component.ts) — the
-    // old client-side call for the opportunity-radius tool used type-only Nearby Search (no
-    // keyword) for all four, same reasoning as PoiCategoryTypes above: this counts every place of
-    // that type, e.g. every convenience store for "oxxo" (matching what the opportunity tool has
-    // always measured — general saturation of the business category, not strictly the OXXO brand).
-    private static readonly Dictionary<string, string> PlacesCountTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["farmacia"] = "pharmacy",
-        ["gimnasio"] = "gym",
-        ["oxxo"] = "convenience_store",
-        ["gasolinera"] = "gas_station"
-    };
-
-    // searchTerm values that name one specific chain rather than a generic Places "type" —
-    // these go through a text search (SearchNearbyAsync, then ChainNameFilter by name) instead of
-    // PlacesCountTypes' type-only lookup. "tienda 3b" was wrongly in PlacesCountTypes pointing at
-    // the generic "convenience_store" type (found 2026-12-19: a listing showed "15 Tiendas 3B en
-    // 0.5 km" when DENUE/the viability report's own text-search check found at most 1 — the type
-    // lookup was counting every convenience store nearby, OXXO included, not just Tiendas 3B).
-    private static readonly HashSet<string> PlacesCountTextSearchTerms = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "tienda 3b"
-    };
-
     private static readonly GeoJsonWriter GeoJsonWriter = new();
 
     // Static reference data (states never change at all; the municipality catalog only grows
@@ -204,7 +180,7 @@ public class GeomarketingController : ControllerBase
 
         try
         {
-            var count = await _denueService.CountNearbyAsync(searchTerm, lat, lng, radiusMeters);
+            var count = ChainNameFilter.Apply(searchTerm, await _denueService.ListNearbyAsync(searchTerm, lat, lng, radiusMeters)).Count;
             return Ok(new BusinessDensityDto { Count = count });
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
@@ -235,8 +211,7 @@ public class GeomarketingController : ControllerBase
         [FromQuery] int radiusMeters,
         CancellationToken cancellationToken)
     {
-        var isTextSearchTerm = !string.IsNullOrWhiteSpace(searchTerm) && PlacesCountTextSearchTerms.Contains(searchTerm);
-        if (string.IsNullOrWhiteSpace(searchTerm) || (!isTextSearchTerm && !PlacesCountTypes.TryGetValue(searchTerm, out var placeType)))
+        if (string.IsNullOrWhiteSpace(searchTerm) || !AllowedSearchTerms.Contains(searchTerm))
             return BadRequest(new { message = "searchTerm is not a supported business category." });
 
         var latLngError = GeoValidation.ValidateLatLng(lat, lng);
@@ -247,9 +222,9 @@ public class GeomarketingController : ControllerBase
 
         try
         {
-            var count = isTextSearchTerm
-                ? ChainNameFilter.Apply(searchTerm, await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).Count
-                : (await _placesService.SearchNearbyByTypeAsync(PlacesCountTypes[searchTerm], lat, lng, radiusMeters, cancellationToken)).Count;
+            // Text search, like the commercial analysis and the opportunity score, so all three
+            // count the same places.
+            var count = ChainNameFilter.Apply(searchTerm, await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).Count;
             return Ok(new BusinessDensityDto { Count = count });
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
@@ -716,7 +691,7 @@ public class GeomarketingController : ControllerBase
                 var centroid = a.Boundary.Centroid;
                 try
                 {
-                    return (int?)await _denueService.CountNearbyAsync(searchTerm, centroid.Y, centroid.X, radiusMeters, cancellationToken);
+                    return (int?)ChainNameFilter.Apply(searchTerm, await _denueService.ListNearbyAsync(searchTerm, centroid.Y, centroid.X, radiusMeters, cancellationToken)).Count;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
                 {

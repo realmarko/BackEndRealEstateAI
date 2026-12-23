@@ -86,7 +86,7 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
         int? poblacionVecindad = neighbors is null ? null : neighbors.Sum(n => n.Population);
         int neighborCount = neighbors?.Count ?? 0;
 
-        // OfertaVecindad stays radius-based (NeighborhoodRadiusMeters of the centroid) — the
+        // OfertaVecindad stays radius-based (the giro's competitor radius around the centroid) — the
         // number that actually feeds Huff/Confianza below, because a real shopper doesn't care
         // whether a store sits on the other side of an AGEB's census boundary. OfertaEnPoligono is
         // a SEPARATE, purely informational count: how many of those same competitors fall inside
@@ -145,13 +145,17 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
 
     private async Task<(List<DenueEstablishment>? Competitors, string? DataSource)> FetchCompetitorsAsync(string cvegeo, BusinessTypeCriteria giro, double lat, double lng, CancellationToken cancellationToken)
     {
+        // Same radius as every other competitor count for this giro (the catalog's). A giro
+        // without one has no competition to evaluate anywhere.
+        if (giro.CompetitorExclusionRadiusMeters is not { } radiusMeters) return (null, null);
+
         List<DenueEstablishment>? establishments;
         try
         {
             // ListNearbyAsync, not CountNearbyAsync — the Huff split needs each competitor's own
             // coordinates, not just how many there are. Same cache entry either way (CountNearbyAsync
             // is implemented as this call's .Count), so this isn't a second DENUE round trip.
-            establishments = await _denueService.ListNearbyAsync(giro.DenueSearchTerm, lat, lng, (int)NeighborhoodRadiusMeters, cancellationToken);
+            establishments = ChainNameFilter.Apply(giro.DenueSearchTerm, await _denueService.ListNearbyAsync(giro.DenueSearchTerm, lat, lng, radiusMeters, cancellationToken));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
@@ -165,11 +169,11 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
         // directa" check already uses, same reasoning: only tried when DENUE found literally
         // nothing, so this never doubles the call (and its cost) for the common case where DENUE
         // already answered, and never risks duplicate/mismatched entries from merging two sources.
-        if (establishments.Count == 0)
+        if (establishments.Count == 0 && giro.UsesGooglePlaces)
         {
             try
             {
-                var placesResults = await _placesService.SearchNearbyAsync(giro.DenueSearchTerm, lat, lng, (int)NeighborhoodRadiusMeters, cancellationToken);
+                var placesResults = ChainNameFilter.Apply(giro.DenueSearchTerm, await _placesService.SearchNearbyAsync(giro.DenueSearchTerm, lat, lng, radiusMeters, cancellationToken));
                 if (placesResults.Count > 0) return (placesResults, "google_places");
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)

@@ -2,6 +2,9 @@ namespace RealEstate.Api.Models.DTOs;
 
 public class BusinessTypeCriteriaDto
 {
+    public bool UsesGooglePlaces { get; set; }
+    public int? SaturationGoodMax { get; set; }
+    public int? SaturationModerateMax { get; set; }
     public int Id { get; set; }
     public string Key { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
@@ -34,6 +37,12 @@ public class BusinessTypeCriteriaDto
 // Notes are meant to be tuned at runtime (see BusinessTypeCriteria's own doc comment).
 public class BusinessTypeCriteriaUpdateDto
 {
+    // Null keeps the stored value, so a client that doesn't know this field can't switch it off.
+    public bool? UsesGooglePlaces { get; set; }
+    [System.ComponentModel.DataAnnotations.Range(0, 1000)]
+    public int? SaturationGoodMax { get; set; }
+    [System.ComponentModel.DataAnnotations.Range(0, 1000)]
+    public int? SaturationModerateMax { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public double MinFrontageMeters { get; set; }
     public double MinLotSizeSqm { get; set; }
@@ -44,6 +53,8 @@ public class BusinessTypeCriteriaUpdateDto
     public bool? PrefersHighTraffic { get; set; }
     public double? PopulationRadiusKm { get; set; }
     public int? MinPopulationInRadius { get; set; }
+    // Same ceiling as the map's own count endpoints.
+    [System.ComponentModel.DataAnnotations.Range(1, 5000)]
     public int? CompetitorExclusionRadiusMeters { get; set; }
     public double? MinCusRatio { get; set; }
     public bool BenefitsFromNearbyResidentialGrowth { get; set; }

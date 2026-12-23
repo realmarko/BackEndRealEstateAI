@@ -23,8 +23,16 @@ public class ChainNameFilterTests
     [Fact]
     public void Apply_LeavesOtherQueriesUntouched()
     {
-        var results = Named("OXXO", "Super Lazos");
+        var results = Named("Farmacia Lupita", "Super Lazos");
 
-        Assert.Equal(results, ChainNameFilter.Apply("OXXO", results));
+        Assert.Equal(results, ChainNameFilter.Apply("farmacia", results));
+    }
+
+    [Fact]
+    public void Apply_KeepsOnlyOxxoForTheOxxoQuery()
+    {
+        var kept = ChainNameFilter.Apply("oxxo", Named("OXXO", "Oxxo Gas Norte", "Super Lazos", "Maxxoxxo")).Select(r => r.Name);
+
+        Assert.Equal(new[] { "OXXO", "Oxxo Gas Norte" }, kept);
     }
 }

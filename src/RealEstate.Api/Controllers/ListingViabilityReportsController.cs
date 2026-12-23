@@ -196,6 +196,22 @@ public class ListingViabilityReportsController : ControllerBase
         return listing is not null && listing.IsResidentialAnalysisEligible() ? listing : null;
     }
 
+    // One listing's worth of the backfill below, so an admin who changed a giro or the listing's
+    // data doesn't have to pay for recomputing every property. An ineligible listing just loses
+    // its stored matches.
+    [Authorize(Roles = "Admin")]
+    [HttpPost("{id:guid}/viability-recompute")]
+    public async Task<IActionResult> RecomputeViability(Guid id, CancellationToken cancellationToken)
+    {
+        var listing = await _db.Listings.AsNoTracking().Include(l => l.LandUseCategory).FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
+        if (listing is null) return NotFound();
+
+        _cache.Remove(ViabilityPreviewCache.Key(id));
+        return await ViabilityMatchRecomputer.RecomputeAsync(_db, _viabilityAnalysis, _logger, listing, cancellationToken)
+            ? NoContent()
+            : StatusCode(StatusCodes.Status502BadGateway, new { message = "No se pudo recalcular la viabilidad." });
+    }
+
     // One-time (or rerun-as-needed) backfill for listings published before this feature shipped —
     // ViabilityMatchRecomputer.RecomputeAsync only ever runs from ListingsController's Create/
     // Update, so anything already live has zero stored matches until it's next edited. Admin-only

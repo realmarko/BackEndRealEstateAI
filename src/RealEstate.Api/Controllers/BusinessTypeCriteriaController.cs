@@ -46,6 +46,8 @@ public class BusinessTypeCriteriaController : ControllerBase
     {
         var criterion = await _db.BusinessTypeCriteria.FindAsync(id);
         if (criterion is null) return NotFound();
+        if (dto.SaturationGoodMax > dto.SaturationModerateMax)
+            return BadRequest(new { message = "El máximo de 'buena' no puede ser mayor que el de 'moderada'." });
 
         if (!string.IsNullOrWhiteSpace(dto.DisplayName)) criterion.DisplayName = dto.DisplayName;
         criterion.MinFrontageMeters = dto.MinFrontageMeters;
@@ -69,6 +71,9 @@ public class BusinessTypeCriteriaController : ControllerBase
         criterion.HuffDistanceDecayExponentOverride = dto.HuffDistanceDecayExponentOverride;
         criterion.OwnBrandNames = dto.OwnBrandNames;
         criterion.Notes = dto.Notes;
+        criterion.UsesGooglePlaces = dto.UsesGooglePlaces ?? criterion.UsesGooglePlaces;
+        criterion.SaturationGoodMax = dto.SaturationGoodMax;
+        criterion.SaturationModerateMax = dto.SaturationModerateMax;
 
         await _db.SaveChangesAsync();
         _cache.Remove(CacheKey);
@@ -101,6 +106,9 @@ public class BusinessTypeCriteriaController : ControllerBase
         MinAnchorsNearby = c.MinAnchorsNearby,
         HuffDistanceDecayExponentOverride = c.HuffDistanceDecayExponentOverride,
         OwnBrandNames = c.OwnBrandNames,
-        Notes = c.Notes
+        Notes = c.Notes,
+        UsesGooglePlaces = c.UsesGooglePlaces,
+        SaturationGoodMax = c.SaturationGoodMax,
+        SaturationModerateMax = c.SaturationModerateMax
     };
 }

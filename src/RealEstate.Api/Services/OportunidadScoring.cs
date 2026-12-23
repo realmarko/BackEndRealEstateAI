@@ -41,7 +41,7 @@ public static class OportunidadScoring
         var baseExplanation = (poblacionVecindad, ofertaVecindad) switch
         {
             (null, _) => "Sin AGEB vecinos con población registrada en este radio.",
-            (var pop, null) => $"Población de vecindad: {pop:N0} hab. en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m. No se pudo consultar la oferta cercana (DENUE).",
+            (var pop, null) => $"Población de vecindad: {pop:N0} hab. en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m. Sin dato de competencia (giro sin radio configurado o DENUE no disponible).",
             // DENUE (el directorio de INEGI) a veces no tiene registrada una tienda que sí existe
             // (ver OportunidadSignalCalculator.FetchCompetitorsAsync) — cuando Google Places fue
             // quien realmente encontró la oferta, se marca aquí para que el dato nunca se confunda
@@ -49,7 +49,7 @@ public static class OportunidadScoring
             // de ofertaVecindad (si coinciden, el polígono exacto no añade información nueva) —
             // así una propiedad en el límite de un AGEB puede ver "0 dentro del polígono exacto"
             // junto a "3 en el radio" en vez de que un número oculte al otro.
-            (var pop, var ofe) => $"Población de vecindad: {pop:N0} hab., {ofe:N0} tiendas de este giro en {OportunidadSignalCalculator.NeighborhoodRadiusMeters:N0} m.{(ofertaDataSource == "google_places" ? " (oferta vía Google Places, DENUE no tenía registro)" : "")}{(ofertaEnPoligono is { } poligono && poligono != ofe ? $" De esas, {poligono:N0} están dentro del polígono exacto de esta zona." : "")}"
+            (var pop, var ofe) => $"Población de vecindad: {pop:N0} hab., {ofe:N0} tiendas de este giro dentro de su radio de competencia.{(ofertaDataSource == "google_places" ? " (oferta vía Google Places, DENUE no tenía registro)" : "")}{(ofertaEnPoligono is { } poligono && poligono != ofe ? $" De esas, {poligono:N0} están dentro del polígono exacto de esta zona." : "")}"
         };
         // Huff: cuántas de esas personas elegirían realmente una tienda nueva aquí en vez de la
         // competencia existente, ya tomando en cuenta qué tan cerca está cada una (ver
