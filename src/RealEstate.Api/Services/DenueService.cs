@@ -56,6 +56,9 @@ public class DenueService : IDenueService
 
     public Task<List<DenueEstablishment>> ListNearbyAsync(string searchTerm, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
+        // DENUE answers an error for a term with an apostrophe ("waldo's", "domino's"), and its own
+        // registry writes those names without one.
+        searchTerm = searchTerm.Replace("'", "").Replace("’", "");
         var cacheKey = $"denue:{searchTerm.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
         return _cache.GetOrCreateAsync(cacheKey, CacheDuration, () => FetchEstablishmentsAsync(searchTerm, lat, lng, radiusMeters, cancellationToken), cancellationToken);
     }
