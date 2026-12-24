@@ -864,6 +864,20 @@ public class GeomarketingController : ControllerBase
         return Ok(keys);
     }
 
+    // When each available giro's figures were computed. The OLDEST row wins: a resumed run keeps the
+    // zones an earlier one already wrote, so the newest date would overstate how current the map is.
+    [HttpGet("oportunidad/computed-dates")]
+    public async Task<ActionResult<Dictionary<string, DateTime>>> GetOportunidadComputedDates(CancellationToken cancellationToken)
+    {
+        var dates = await _db.OportunidadScores
+            .Where(s => s.DemandaPercentil != null)
+            .GroupBy(s => s.GiroKey)
+            .Select(g => new { g.Key, ComputedAt = g.Min(s => s.ComputedAt) })
+            .ToListAsync(cancellationToken);
+
+        return Ok(dates.ToDictionary(d => d.Key, d => d.ComputedAt));
+    }
+
     // GET /api/geomarketing/oportunidad/settings — public (powers a live calculation every
     // visitor's request already goes through, same reasoning as BusinessTypeCriteriaController's
     // own GET: nothing here is secret). Admin-editable via the PUT below.
