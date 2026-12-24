@@ -330,6 +330,7 @@ public class ListingsController : ControllerBase
             HasTelecomService = dto.HasTelecomService,
             HasVehicleAccess = dto.HasVehicleAccess,
             HasPavedStreet = dto.HasPavedStreet,
+            IsDeadEndStreet = dto.IsDeadEndStreet,
             AccessPointLatitude = dto.AccessPointLatitude,
             AccessPointLongitude = dto.AccessPointLongitude,
             HasNearbyUTurn = dto.HasNearbyUTurn,
@@ -706,6 +707,7 @@ public class ListingsController : ControllerBase
             HasTelecomService = dto.HasTelecomService,
             HasVehicleAccess = dto.HasVehicleAccess,
             HasPavedStreet = dto.HasPavedStreet,
+            IsDeadEndStreet = dto.IsDeadEndStreet,
             AccessPointLatitude = dto.AccessPointLatitude,
             AccessPointLongitude = dto.AccessPointLongitude,
             HasNearbyUTurn = dto.HasNearbyUTurn,
@@ -916,6 +918,7 @@ public class ListingsController : ControllerBase
         listing.HasTelecomService = dto.HasTelecomService;
         listing.HasVehicleAccess = dto.HasVehicleAccess;
         listing.HasPavedStreet = dto.HasPavedStreet;
+        listing.IsDeadEndStreet = dto.IsDeadEndStreet;
         listing.AccessPointLatitude = dto.AccessPointLatitude;
         listing.AccessPointLongitude = dto.AccessPointLongitude;
         listing.HasNearbyUTurn = dto.HasNearbyUTurn;

@@ -91,6 +91,7 @@ public static class ListingExtensions
         HasTelecomService = l.HasTelecomService,
         HasVehicleAccess = l.HasVehicleAccess,
         HasPavedStreet = l.HasPavedStreet,
+        IsDeadEndStreet = l.IsDeadEndStreet,
         AccessPointLatitude = l.AccessPointLatitude,
         AccessPointLongitude = l.AccessPointLongitude,
         HasNearbyUTurn = l.HasNearbyUTurn,

@@ -177,6 +177,8 @@ public class Listing
     // Access / lot geometry
     public bool? HasVehicleAccess { get; set; }
     public bool? HasPavedStreet { get; set; }
+    // Null = not stated, so the viability analysis checks OpenStreetMap instead.
+    public bool? IsDeadEndStreet { get; set; }
     // Optional, separate from Latitude/Longitude above: where the lot actually meets the street
     // (its vehicle entrance/cochera), not wherever the main pin happened to land when the listing
     // was created. Null falls back to Latitude/Longitude everywhere that needs an origin point —

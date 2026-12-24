@@ -45,7 +45,9 @@ public record ViabilityLotContext(
     // here; only the route-connectivity check below reads this (population/competition/etc. all
     // stay centered on the listing's main point).
     double? AccessPointLatitude = null,
-    double? AccessPointLongitude = null);
+    double? AccessPointLongitude = null,
+    // What whoever published the lot says about its street; null lets OpenStreetMap decide.
+    bool? IsDeadEndStreet = null);
 
 public interface IViabilityAnalysisService
 {
@@ -98,6 +100,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     private readonly IGoogleTrafficService _googleTrafficService;
     private readonly IOportunidadSettingsProvider _oportunidadSettingsProvider;
     private readonly IErrorLogService _errorLogService;
+    private readonly IPersistentCacheService _persistentCache;
     private readonly ILogger<ViabilityAnalysisService> _logger;
 
     public ViabilityAnalysisService(
@@ -110,8 +113,10 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         IGoogleTrafficService googleTrafficService,
         IOportunidadSettingsProvider oportunidadSettingsProvider,
         IErrorLogService errorLogService,
+        IPersistentCacheService persistentCache,
         ILogger<ViabilityAnalysisService> logger)
     {
+        _persistentCache = persistentCache;
         _db = db;
         _denueService = denueService;
         _placesService = placesService;
@@ -137,6 +142,25 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         catch (Exception logEx)
         {
             _logger.LogWarning(logEx, "Failed to write ErrorLog for a {Section} data-source failure", section);
+        }
+    }
+
+    // Null = unknown (Overpass failed, or no mapped street near enough), never assumed open.
+    private async Task<bool?> DetectDeadEndAsync(double lat, double lng, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var key = FormattableString.Invariant($"street-access:{lat:F5}:{lng:F5}");
+            var result = await _persistentCache.GetOrCreateAsync(key, TimeSpan.FromDays(30), async () =>
+                new StreetAccessResult(StreetAccess.IsDeadEnd(
+                    await _roadNetworkService.FindStreetsNearbyAsync(lat, lng, StreetAccess.ExitRadiusMeters, cancellationToken), lat, lng)),
+                cancellationToken);
+            return result.IsDeadEnd;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Street-access lookup failed during viability analysis at {Lat},{Lng}", lat, lng);
+            return null;
         }
     }
 
@@ -186,6 +210,12 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         var (population, catchmentBarrierFraction) = await LoadPopulationAsync(lat, lng, PopulationDensityService.DefaultRadiusMeters, cancellationToken);
         var effectivePopulation = Reachable(population, catchmentBarrierFraction);
 
+        // Started with the other external lookups, not after them: a slow Overpass would otherwise add
+        // its whole wait to the request. Safe alongside them, it never touches _db. The vehicle
+        // entrance, when captured, says which street the lot really faces.
+        var deadEndTask = lot.IsDeadEndStreet is null && criteria.Any(c => c.RequiresThroughTraffic)
+            ? DetectDeadEndAsync(lot.AccessPointLatitude ?? lat, lot.AccessPointLongitude ?? lng, cancellationToken)
+            : Task.FromResult(lot.IsDeadEndStreet);
         var poiProximityTask = _poiProximityService.AnalizarAsync(lat, lng, cancellationToken);
         var transitTask = FindTransitGeneratorsAsync(lat, lng, cancellationToken);
         var nearbyRoadsTask = FindNearbyRoadsAsync(lat, lng, cancellationToken);
@@ -344,6 +374,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             RouteConnectivityDataUnavailable = routeConnectivityDataUnavailable
         };
 
+        var deadEnd = await deadEndTask;
+
         // Shared across every criterion scored below (not reset per-criterion) — see
         // MaxPlacesCallsPerAnalysis's own comment for why the budget is per-analysis, not per-giro.
         var placesCallBudget = new PlacesCallBudget(MaxPlacesCallsPerAnalysis);
@@ -361,7 +393,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             }
             result.Businesses.Add(await ScoreBusinessAsync(
                 criterion, lat, lng, lot, inRadius.Population, Reachable(inRadius.Population, inRadius.Fraction), inRadius.Fraction, trafficCondition?.Level, nearbyTrafficCountStation is not null,
-                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, placesCallBudget, cancellationToken));
+                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, placesCallBudget, deadEnd, cancellationToken));
         }
 
         return result;
@@ -480,6 +512,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         NearbyWaterFeature? nearestWater,
         List<BusinessSynergyRule> synergyRules,
         PlacesCallBudget placesCallBudget,
+        bool? deadEnd,
         CancellationToken cancellationToken)
     {
         var checks = new List<ViabilityCheckDto>();
@@ -737,6 +770,25 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 Passed = true,
                 Detail = $"{frontageCount} frentes a la calle — más visibilidad y opciones de acceso."
             });
+        }
+
+        if (criterion.RequiresThroughTraffic)
+        {
+            // Only a confirmed closed street is scored: an open or unknown one is shown as FYI, so
+            // it neither raises the score nor counts as missing data.
+            var check = new ViabilityCheckDto
+            {
+                Label = "Tránsito de paso",
+                Passed = deadEnd is { } closed ? !closed : null,
+                Detail = deadEnd switch
+                {
+                    true => "Calle cerrada: sin tránsito de paso, del que depende este giro.",
+                    false => "La calle del predio tiene salida.",
+                    null => "Sin verificar: no se sabe si la calle del predio tiene salida."
+                }
+            };
+            (deadEnd == true ? checks : informationalChecks).Add(check);
+            if (deadEnd == true) hardBlockers.Add("calle cerrada, sin tránsito de paso");
         }
 
         // RequiresPavedStreetAccess must reach this branch even for a criterion that doesn't

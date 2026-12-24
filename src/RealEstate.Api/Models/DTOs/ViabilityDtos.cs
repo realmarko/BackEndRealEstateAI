@@ -14,6 +14,7 @@ public class BusinessTypeCriteriaDto
     public bool? PrefersCornerLot { get; set; }
     public bool PrefersPrimaryRoadAccess { get; set; }
     public bool RequiresPavedStreetAccess { get; set; }
+    public bool RequiresThroughTraffic { get; set; }
     public bool? PrefersHighTraffic { get; set; }
     public double? PopulationRadiusKm { get; set; }
     public int? MinPopulationInRadius { get; set; }
@@ -50,6 +51,8 @@ public class BusinessTypeCriteriaUpdateDto
     public bool? PrefersCornerLot { get; set; }
     public bool PrefersPrimaryRoadAccess { get; set; }
     public bool RequiresPavedStreetAccess { get; set; }
+    // Null keeps the stored value, like UsesGooglePlaces.
+    public bool? RequiresThroughTraffic { get; set; }
     public bool? PrefersHighTraffic { get; set; }
     [System.ComponentModel.DataAnnotations.Range(0.1, 10)]
     public double? PopulationRadiusKm { get; set; }

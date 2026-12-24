@@ -36,7 +36,8 @@ public static class ViabilityMatchRecomputer
         ParkingSpaces: listing.ParkingSpaces,
         LotShape: listing.LotShape,
         AccessPointLatitude: listing.AccessPointLatitude,
-        AccessPointLongitude: listing.AccessPointLongitude);
+        AccessPointLongitude: listing.AccessPointLongitude,
+        IsDeadEndStreet: listing.IsDeadEndStreet);
 
     // Best-effort, same reasoning as NotifySavedSearchesAsync/SendFactSheetPdfAsync in
     // ListingsController: the listing is already saved, so a failure in this fan-out (the same

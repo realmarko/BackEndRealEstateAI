@@ -234,6 +234,7 @@ public class ProdSyncService : IProdSyncService
         Add("HasTelecomService", listing.HasTelecomService);
         Add("HasVehicleAccess", listing.HasVehicleAccess);
         Add("HasPavedStreet", listing.HasPavedStreet);
+        Add("IsDeadEndStreet", listing.IsDeadEndStreet);
         Add("HasNearbyUTurn", listing.HasNearbyUTurn);
         Add("IsCornerLot", listing.IsCornerLot);
         Add("StreetFrontageCount", listing.StreetFrontageCount);

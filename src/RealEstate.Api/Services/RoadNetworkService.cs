@@ -21,6 +21,10 @@ public interface IRoadNetworkService
     // a generic word like "camionera"), but OSM tags them properly (highway=bus_stop,
     // amenity=bus_station), so this reuses the same Overpass plumbing as the roads lookup above.
     Task<List<NearbyRoad>> FindTransitNearbyAsync(double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default);
+
+    // Every street a car could use around a point, residential ones included (see StreetAccess).
+    // Not cached here: the caller stores its own conclusion.
+    Task<List<Street>> FindStreetsNearbyAsync(double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default);
 }
 
 public class OverpassRoadNetworkService : IRoadNetworkService
@@ -45,6 +49,7 @@ public class OverpassRoadNetworkService : IRoadNetworkService
     // Road networks don't change day to day — same reasoning as DenueService's cache.
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(24);
     private const int CoordinatePrecision = 3;
+    private const string UserAgent = "EspacialComMx-ViabilityReport/1.0 (+https://espacial.com.mx)";
 
     private readonly HttpClient _http;
     private readonly IMemoryCache _cache;
@@ -73,6 +78,40 @@ public class OverpassRoadNetworkService : IRoadNetworkService
                      $"node(around:{radiusMeters},{latStr},{lngStr})[\"amenity\"=\"bus_station\"];" +
                      $"way(around:{radiusMeters},{latStr},{lngStr})[\"amenity\"=\"bus_station\"];);";
         return QueryCachedAsync("osm-transit", lat, lng, radiusMeters, query, ClassifyTransit, cancellationToken);
+    }
+
+    public Task<List<Street>> FindStreetsNearbyAsync(double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
+    {
+        var query = $"[out:json][timeout:10];way(around:{radiusMeters},{Coord(lat)},{Coord(lng)})" +
+                    "[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road)(_link)?$\"];out tags geom;";
+        return RaceAcrossMirrorsAsync((baseUrl, ct) => FetchStreetsAsync(baseUrl, query, ct), cancellationToken);
+    }
+
+    private async Task<List<Street>> FetchStreetsAsync(string baseUrl, string query, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}?data={Uri.EscapeDataString(query)}");
+        request.Headers.UserAgent.ParseAdd(UserAgent);
+
+        using var response = await _http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        // Overpass reports its own query timeout in a 200 response: an incomplete network would
+        // read as a dead end.
+        if (document.RootElement.TryGetProperty("remark", out var remark))
+            throw new InvalidOperationException($"Overpass: {remark.GetString()}");
+
+        var streets = new List<Street>();
+        foreach (var element in document.RootElement.GetProperty("elements").EnumerateArray())
+        {
+            if (!element.TryGetProperty("tags", out var tags) || !element.TryGetProperty("geometry", out var geometry)) continue;
+            streets.Add(new Street(
+                tags.GetProperty("highway").GetString()!,
+                tags.TryGetProperty("access", out var access) ? access.GetString() : null,
+                geometry.EnumerateArray().Select(p => (p.GetProperty("lat").GetDouble(), p.GetProperty("lon").GetDouble())).ToList()));
+        }
+        return streets;
     }
 
     private static string Coord(double value) => value.ToString(CultureInfo.InvariantCulture);
@@ -122,7 +161,7 @@ public class OverpassRoadNetworkService : IRoadNetworkService
     // Shared hedge-across-mirrors loop — takes the per-mirror fetch as a delegate so callers can
     // each parse/dedup the Overpass response their own way without duplicating this racing state
     // machine.
-    private async Task<List<NearbyRoad>> RaceAcrossMirrorsAsync(Func<string, CancellationToken, Task<List<NearbyRoad>>> fetchFromMirror, CancellationToken cancellationToken)
+    private async Task<List<T>> RaceAcrossMirrorsAsync<T>(Func<string, CancellationToken, Task<List<T>>> fetchFromMirror, CancellationToken cancellationToken)
     {
         // Hedged mirror requests, not a bare sequential retry and NOT a naive always-race-all-3
         // either (an earlier version of this fix did that — reviewed and reverted: it triples
@@ -141,7 +180,7 @@ public class OverpassRoadNetworkService : IRoadNetworkService
         using var raceCts = new CancellationTokenSource();
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, raceCts.Token);
 
-        var fetches = new List<Task<List<NearbyRoad>>>();
+        var fetches = new List<Task<List<T>>>();
         var mirrorsLaunched = 0;
         Exception? lastError = null;
 
@@ -204,7 +243,7 @@ public class OverpassRoadNetworkService : IRoadNetworkService
         using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}?data={Uri.EscapeDataString(query)}");
         // Overpass's own usage policy asks for an identifying User-Agent — a generic/missing one
         // gets a 406 (confirmed live), not a silent pass-through.
-        request.Headers.UserAgent.ParseAdd("EspacialComMx-ViabilityReport/1.0 (+https://espacial.com.mx)");
+        request.Headers.UserAgent.ParseAdd(UserAgent);
 
         using var response = await _http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();

@@ -693,6 +693,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("requires_regular_shape");
 
+                    b.Property<bool>("RequiresThroughTraffic")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_through_traffic");
+
                     b.Property<int?>("SaturationGoodMax")
                         .HasColumnType("integer")
                         .HasColumnName("saturation_good_max");
@@ -733,6 +737,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             SaturationGoodMax = 1,
                             SaturationModerateMax = 3,
                             UsesGooglePlaces = true
@@ -758,6 +763,7 @@ namespace RealEstate.Api.Migrations
                             PrefersCornerLot = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             SaturationGoodMax = 2,
                             SaturationModerateMax = 5,
                             UsesGooglePlaces = true
@@ -783,6 +789,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             SaturationGoodMax = 1,
                             SaturationModerateMax = 3,
                             UsesGooglePlaces = true
@@ -806,6 +813,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 2.0,
                             PrefersPrimaryRoadAccess = false,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             SaturationGoodMax = 2,
                             SaturationModerateMax = 4,
                             UsesGooglePlaces = false
@@ -829,6 +837,7 @@ namespace RealEstate.Api.Migrations
                             PrefersCornerLot = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -849,6 +858,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -870,6 +880,7 @@ namespace RealEstate.Api.Migrations
                             PrefersCornerLot = true,
                             PrefersPrimaryRoadAccess = false,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -890,6 +901,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = false,
                             PrefersPrimaryRoadAccess = false,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -905,6 +917,7 @@ namespace RealEstate.Api.Migrations
                             Notes = "Estimación; prioriza acceso a vialidad primaria/carretera y uso de suelo industrial, no densidad poblacional.",
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -921,6 +934,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = false,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -943,6 +957,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -960,6 +975,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = false,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -978,6 +994,7 @@ namespace RealEstate.Api.Migrations
                             PrefersCornerLot = false,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -997,6 +1014,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = false,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1013,6 +1031,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = false,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1032,6 +1051,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1055,6 +1075,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1076,6 +1097,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = false,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1099,6 +1121,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1121,6 +1144,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = false,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1143,6 +1167,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1164,6 +1189,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1188,6 +1214,7 @@ namespace RealEstate.Api.Migrations
                             PrefersCornerLot = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1212,6 +1239,7 @@ namespace RealEstate.Api.Migrations
                             PrefersCornerLot = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1236,6 +1264,7 @@ namespace RealEstate.Api.Migrations
                             PrefersCornerLot = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1260,6 +1289,7 @@ namespace RealEstate.Api.Migrations
                             PrefersCornerLot = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = true,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1284,6 +1314,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1308,6 +1339,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1329,6 +1361,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1350,6 +1383,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1371,6 +1405,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1392,6 +1427,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1413,6 +1449,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1434,6 +1471,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1455,6 +1493,7 @@ namespace RealEstate.Api.Migrations
                             PopulationRadiusKm = 3.0,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         },
                         new
@@ -1479,6 +1518,7 @@ namespace RealEstate.Api.Migrations
                             PrefersHighTraffic = true,
                             PrefersPrimaryRoadAccess = true,
                             RequiresPavedStreetAccess = false,
+                            RequiresThroughTraffic = false,
                             UsesGooglePlaces = true
                         });
                 });
@@ -2817,6 +2857,10 @@ namespace RealEstate.Api.Migrations
                     b.Property<bool?>("IsCornerLot")
                         .HasColumnType("boolean")
                         .HasColumnName("is_corner_lot");
+
+                    b.Property<bool?>("IsDeadEndStreet")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_dead_end_street");
 
                     b.Property<bool?>("IsFloodRiskZone")
                         .HasColumnType("boolean")

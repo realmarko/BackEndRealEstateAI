@@ -95,6 +95,7 @@ public class ListingCreateDto
     public bool? HasTelecomService { get; set; }
     public bool? HasVehicleAccess { get; set; }
     public bool? HasPavedStreet { get; set; }
+    public bool? IsDeadEndStreet { get; set; }
     public double? AccessPointLatitude { get; set; }
     public double? AccessPointLongitude { get; set; }
     public bool? HasNearbyUTurn { get; set; }
@@ -241,6 +242,7 @@ public class ListingDto
     public bool? HasTelecomService { get; set; }
     public bool? HasVehicleAccess { get; set; }
     public bool? HasPavedStreet { get; set; }
+    public bool? IsDeadEndStreet { get; set; }
     public double? AccessPointLatitude { get; set; }
     public double? AccessPointLongitude { get; set; }
     public bool? HasNearbyUTurn { get; set; }

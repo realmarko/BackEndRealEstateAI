@@ -54,6 +54,10 @@ public class BusinessTypeCriteria
     // ViabilityAnalysisService's SevereHardBlockerScoreCap for the score cap this triggers.
     public bool RequiresPavedStreetAccess { get; set; }
 
+    // true for a giro that lives off people passing by (OXXO, farmacia, restaurante): a closed
+    // street caps its score. See StreetAccess.
+    public bool RequiresThroughTraffic { get; set; }
+
     // null = no stated preference (most of the catalog); true = benefits from a busy road
     // (more exposure/walk-in traffic, e.g. a gas station or convenience store); false = actively
     // wants a quiet road (e.g. a school or residential development, where heavy traffic is a
