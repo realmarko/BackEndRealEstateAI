@@ -208,7 +208,7 @@ public class GeomarketingController : ControllerBase
 
         try
         {
-            var count = ChainNameFilter.Apply(searchTerm, await _denueService.ListNearbyAsync(searchTerm, lat, lng, radiusMeters)).Count;
+            var count = (await _denueService.ListChainAsync(searchTerm, lat, lng, radiusMeters)).Count;
             return Ok(new BusinessDensityDto { Count = count });
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
@@ -724,7 +724,7 @@ public class GeomarketingController : ControllerBase
                 var centroid = a.Boundary.Centroid;
                 try
                 {
-                    return (int?)ChainNameFilter.Apply(searchTerm, await _denueService.ListNearbyAsync(searchTerm, centroid.Y, centroid.X, radiusMeters, cancellationToken)).Count;
+                    return (int?)(await _denueService.ListChainAsync(searchTerm, centroid.Y, centroid.X, radiusMeters, cancellationToken)).Count;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
                 {

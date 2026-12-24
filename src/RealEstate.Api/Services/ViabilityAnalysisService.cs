@@ -1168,7 +1168,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             try
             {
-                var establishments = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _denueService.ListNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken));
+                var establishments = await _denueService.ListChainAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken);
 
                 // DENUE's census lags real openings — confirmed live, 2026-12-01, a Tiendas 3B
                 // that genuinely exists (and shows on Google Maps) wasn't registered in DENUE at

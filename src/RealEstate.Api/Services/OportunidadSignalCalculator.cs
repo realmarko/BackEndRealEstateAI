@@ -155,7 +155,7 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
             // ListNearbyAsync, not CountNearbyAsync — the Huff split needs each competitor's own
             // coordinates, not just how many there are. Same cache entry either way (CountNearbyAsync
             // is implemented as this call's .Count), so this isn't a second DENUE round trip.
-            establishments = ChainNameFilter.Apply(giro.DenueSearchTerm, await _denueService.ListNearbyAsync(giro.DenueSearchTerm, lat, lng, radiusMeters, cancellationToken));
+            establishments = await _denueService.ListChainAsync(giro.DenueSearchTerm, lat, lng, radiusMeters, cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
@@ -222,11 +222,20 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     // doesn't silently miss the one spelling DENUE/Places actually used.
     private static int CountSameBrand(List<DenueEstablishment> competitors, string ownBrandNames)
     {
-        var brandPatterns = ownBrandNames
+        var brandMatchers = ownBrandNames
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(brand => new Regex($@"\b{Regex.Escape(StripApostrophes(brand))}\b", RegexOptions.IgnoreCase))
+            .Select(BrandMatcher)
             .ToList();
-        return competitors.Count(c => brandPatterns.Any(pattern => pattern.IsMatch(StripApostrophes(c.Name))));
+        return competitors.Count(c => brandMatchers.Any(matches => matches(StripApostrophes(c.Name))));
+    }
+
+    private static Func<string, bool> BrandMatcher(string brand)
+    {
+        // "3B" is also written "TRES B", which no word match on the brand itself would find.
+        if (brand.Equals("3B", StringComparison.OrdinalIgnoreCase))
+            return ChainNameFilter.IsTiendas3BStore;
+        var pattern = new Regex($@"\b{Regex.Escape(StripApostrophes(brand))}\b", RegexOptions.IgnoreCase);
+        return pattern.IsMatch;
     }
 
     private static string StripApostrophes(string value) => value.Replace("'", "").Replace("’", "");
