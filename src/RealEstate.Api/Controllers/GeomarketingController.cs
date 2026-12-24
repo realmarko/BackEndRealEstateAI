@@ -33,7 +33,7 @@ public class GeomarketingController : ControllerBase
     // without this, the endpoint would forward any caller-supplied text straight to INEGI,
     // turning this app's own token and rate-limit budget into a free, open DENUE search proxy
     // for anyone who finds the URL, not just the map feature this exists for.
-    private static readonly HashSet<string> AllowedSearchTerms = new(StringComparer.OrdinalIgnoreCase) { "farmacia", "gimnasio", "oxxo", "gasolinera", "tienda 3b", "autozone" };
+    private static readonly HashSet<string> AllowedSearchTerms = new(StringComparer.OrdinalIgnoreCase) { "farmacia", "gimnasio", "oxxo", "gasolinera", "tienda 3b", "autozone", "bodega aurrera", "bodega aurrera express" };
 
     // Must stay in sync with the frontend's POI_CATEGORIES (map-view.component.ts) — same
     // "never forward caller-supplied text to a paid API" reasoning as AllowedSearchTerms above.
@@ -69,8 +69,6 @@ public class GeomarketingController : ControllerBase
         ["walmart"] = "Walmart",
         ["chedraui"] = "Chedraui",
         ["chedrauiSelecto"] = "Chedraui Selecto",
-        ["aurrera"] = "Bodega Aurrera",
-        ["aurreraExpress"] = "Aurrera Express",
         ["superChe"] = "Super Che",
         ["tiendas3b"] = "Tiendas 3B"
     };
@@ -81,6 +79,8 @@ public class GeomarketingController : ControllerBase
     private static readonly Dictionary<string, (string Term, string NamePattern)> PoiChains = new(StringComparer.Ordinal)
     {
         ["autozone"] = ("autozone", @"AUTO ?ZONE"),
+        ["aurrera"] = ("bodega aurrera", ChainNameFilter.BodegaAurreraPattern),
+        ["aurreraExpress"] = ("bodega aurrera express", ChainNameFilter.AurreraExpressPattern),
         ["coppel"] = ("coppel", @"\bCOPPEL\b"),
         ["elektra"] = ("elektra", @"\b(ELEKTRA|EKT|MEGA)\b"),
         ["tiendas_neto"] = ("neto", @"^\d+ NETO\b|TIENDAS? NETO\b"),

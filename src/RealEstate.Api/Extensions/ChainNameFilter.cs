@@ -24,13 +24,27 @@ public static class ChainNameFilter
         @"AUTO ?ZONE",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    // Both formats share the brand, so each pattern has to leave the other one out. Anchored at the
+    // start: DENUE also registers e.g. a bank branch named after the store it sits in. "ESPRESS" is a
+    // real misspelling in DENUE.
+    public const string BodegaAurreraPattern = @"^(MI )?BODEGA AURRERA(?! E[XS]PRESS)";
+    public const string AurreraExpressPattern = @"^((MI )?BODEGA )?AURRERA E[XS]PRESS";
+
+    private static readonly Regex BodegaAurrera = new(
+        BodegaAurreraPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex AurreraExpress = new(
+        AurreraExpressPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     // Keys are the text queries GeomarketingController sends: places-count's and poi-category's.
     private static readonly Dictionary<string, Func<string, bool>> Filters = new(StringComparer.OrdinalIgnoreCase)
     {
         ["tienda 3b"] = IsTiendas3BStore,
         ["Tiendas 3B"] = IsTiendas3BStore,
         ["oxxo"] = name => Oxxo.IsMatch(name),
-        ["autozone"] = name => AutoZone.IsMatch(name)
+        ["autozone"] = name => AutoZone.IsMatch(name),
+        ["bodega aurrera"] = name => BodegaAurrera.IsMatch(name),
+        ["bodega aurrera express"] = name => AurreraExpress.IsMatch(name)
     };
 
     // A query with no filter keeps every result.
