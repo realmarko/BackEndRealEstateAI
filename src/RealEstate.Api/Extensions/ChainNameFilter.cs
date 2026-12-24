@@ -20,12 +20,17 @@ public static class ChainNameFilter
         @"(?<![\p{L}\p{N}])OXXO(?![\p{L}\p{N}])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    private static readonly Regex AutoZone = new(
+        @"AUTO ?ZONE",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     // Keys are the text queries GeomarketingController sends: places-count's and poi-category's.
     private static readonly Dictionary<string, Func<string, bool>> Filters = new(StringComparer.OrdinalIgnoreCase)
     {
         ["tienda 3b"] = IsTiendas3BStore,
         ["Tiendas 3B"] = IsTiendas3BStore,
-        ["oxxo"] = name => Oxxo.IsMatch(name)
+        ["oxxo"] = name => Oxxo.IsMatch(name),
+        ["autozone"] = name => AutoZone.IsMatch(name)
     };
 
     // A query with no filter keeps every result.
