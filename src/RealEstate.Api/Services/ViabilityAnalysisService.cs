@@ -231,6 +231,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         var nearbyInfrastructureProjects = await InfrastructureProjectProximity.FindNearbyAsync(_db, lat, lng, InfrastructureProjectProximity.DefaultRadiusMeters, cancellationToken);
         var nearbyTrafficCountStation = await TrafficCountStationProximity.FindNearestAsync(_db, lat, lng, TrafficCountStationProximity.DefaultRadiusMeters, cancellationToken);
         var nearestWater = await WaterRailwayProximity.FindNearestWaterAsync(_db, lat, lng, WaterRailwayProximity.DefaultSearchRadiusMeters, cancellationToken);
+        var nearestRiver = await WaterRailwayProximity.FindNearestWaterAsync(_db, lat, lng, ChainTerrainRules.RiverExclusionMeters, cancellationToken, ["river", "riverbank"]);
         var nearestRailway = await WaterRailwayProximity.FindNearestRailwayAsync(_db, lat, lng, WaterRailwayProximity.DefaultSearchRadiusMeters, cancellationToken);
         var oportunidadScores = await LoadOportunidadScoresAsync(lat, lng, cancellationToken);
         var oportunidadSettings = await _oportunidadSettingsProvider.GetAsync(cancellationToken);
@@ -393,7 +394,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             }
             result.Businesses.Add(await ScoreBusinessAsync(
                 criterion, lat, lng, lot, inRadius.Population, Reachable(inRadius.Population, inRadius.Fraction), inRadius.Fraction, trafficCondition?.Level, nearbyTrafficCountStation is not null,
-                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, placesCallBudget, deadEnd, cancellationToken));
+                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, placesCallBudget, deadEnd, nearestRiver, cancellationToken));
         }
 
         return result;
@@ -513,6 +514,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         List<BusinessSynergyRule> synergyRules,
         PlacesCallBudget placesCallBudget,
         bool? deadEnd,
+        NearbyWaterFeature? nearestRiver,
         CancellationToken cancellationToken)
     {
         var checks = new List<ViabilityCheckDto>();
@@ -1061,6 +1063,18 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             hardBlockers.Add($"zona federal de {(water.Name ?? "un cauce")} a {water.DistanceMeters:0.#} m");
         }
 
+        // A row is added only where this giro doesn't already show one under the same subject.
+        var terrainDisqualifiers = new List<string>();
+        foreach (var disqualifier in ChainTerrainRules.Evaluate(criterion, nearestRiver, deadEnd, lot.HasPavedStreet))
+        {
+            terrainDisqualifiers.Add(disqualifier.Reason);
+            var shownAs = disqualifier.Label == "Calle pavimentada" ? "Acceso vehicular" : disqualifier.Label;
+            if (checks.Concat(informationalChecks).All(c => c.Label != disqualifier.Label && c.Label != shownAs))
+            {
+                informationalChecks.Add(new ViabilityCheckDto { Label = disqualifier.Label, Passed = false, Detail = disqualifier.Detail });
+            }
+        }
+
         var legalIssues = new List<string>();
         if (lot.IsFreeOfLiens == false) legalIssues.Add("gravámenes");
         if (lot.HasPropertyTaxDebt == true) legalIssues.Add("adeudo de predial");
@@ -1347,7 +1361,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // street) — same list order (severe first) carries into ScoreCapReason below.
         var cappedSeverely = severeBlockers.Count > 0 && rawScore > SevereHardBlockerScoreCap;
         var capped = !cappedSeverely && hardBlockers.Count > 0 && rawScore > HardBlockerScoreCap;
-        var disqualified = sizeDisqualifiers.Count > 0 || competitorDisqualifiers.Count > 0;
+        var disqualified = sizeDisqualifiers.Count > 0 || competitorDisqualifiers.Count > 0 || terrainDisqualifiers.Count > 0;
+        var disqualifications = new List<string>();
+        if (sizeDisqualifiers.Count > 0) disqualifications.Add($"No cumple el mínimo requerido: {string.Join("; ", sizeDisqualifiers)}.");
+        if (competitorDisqualifiers.Count > 0) disqualifications.Add($"Descartado por competencia directa de este giro: {string.Join("; ", competitorDisqualifiers)}.");
+        if (terrainDisqualifiers.Count > 0) disqualifications.Add($"Descartado por el terreno: {string.Join("; ", terrainDisqualifiers)}.");
         var allBlockers = severeBlockers.Concat(hardBlockers).ToList();
 
         // Null together when the admin hasn't recomputed this giro yet — see
@@ -1368,11 +1386,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
             DisplayName = criterion.DisplayName,
             Score = disqualified ? 0 : (cappedSeverely ? SevereHardBlockerScoreCap : (capped ? HardBlockerScoreCap : rawScore)),
             ScoreCapReason = disqualified
-                ? (sizeDisqualifiers.Count > 0 && competitorDisqualifiers.Count > 0
-                    ? $"No cumple el mínimo requerido: {string.Join("; ", sizeDisqualifiers)}. Además, ya existe competencia directa de este giro: {string.Join("; ", competitorDisqualifiers)}."
-                    : sizeDisqualifiers.Count > 0
-                        ? $"No cumple el mínimo requerido: {string.Join("; ", sizeDisqualifiers)}."
-                        : $"Descartado por competencia directa de este giro: {string.Join("; ", competitorDisqualifiers)}.")
+                ? string.Join(" ", disqualifications)
                 : ((cappedSeverely || capped) ? $"Limitado por: {string.Join("; ", allBlockers)}." : null),
             Checks = checks.Concat(informationalChecks).ToList(),
             NearbyCompetitors = nearbyCompetitors,

@@ -29,18 +29,19 @@ public static class WaterRailwayProximity
     public const double DefaultSearchRadiusMeters = 500;
 
     public static async Task<NearbyWaterFeature?> FindNearestWaterAsync(
-        ApplicationDbContext db, double lat, double lng, double radiusMeters, CancellationToken cancellationToken = default)
+        ApplicationDbContext db, double lat, double lng, double radiusMeters, CancellationToken cancellationToken = default,
+        string[]? fclasses = null)
     {
         var (latDelta, lngDelta) = GeoFactory.ApproxDegreeDelta(lat, radiusMeters);
         var bbox = GeoFactory.CreateBoundingBox(lat - latDelta, lng - lngDelta, lat + latDelta, lng + lngDelta);
         var point = GeoFactory.Instance.CreatePoint(new Coordinate(lng, lat));
 
         var lines = await db.WaterFeatures.AsNoTracking()
-            .Where(w => w.Path.Intersects(bbox))
+            .Where(w => w.Path.Intersects(bbox) && (fclasses == null || fclasses.Contains(w.Fclass)))
             .Select(w => new { w.Name, w.Fclass, Geometry = w.Path })
             .ToListAsync(cancellationToken);
         var polygons = await db.WaterBodies.AsNoTracking()
-            .Where(w => w.Boundary.Intersects(bbox))
+            .Where(w => w.Boundary.Intersects(bbox) && (fclasses == null || fclasses.Contains(w.Fclass)))
             .Select(w => new { w.Name, w.Fclass, Geometry = w.Boundary })
             .ToListAsync(cancellationToken);
 
