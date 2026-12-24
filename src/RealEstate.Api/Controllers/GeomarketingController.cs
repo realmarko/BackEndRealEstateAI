@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CsvHelper;
 using CsvHelper.Configuration.Attributes;
 using Microsoft.AspNetCore.Authorization;
@@ -73,6 +74,32 @@ public class GeomarketingController : ControllerBase
         ["superChe"] = "Super Che",
         ["tiendas3b"] = "Tiendas 3B"
     };
+
+    // Chain layers, keyed by their BusinessTypeCriteria.Key and served from DENUE (free). DENUE
+    // matches loosely ("la comer" returns every restaurant around) and rejects an apostrophe, so
+    // each chain has its own search term and a pattern its registered name must match.
+    private static readonly Dictionary<string, (string Term, string NamePattern)> PoiChains = new(StringComparer.Ordinal)
+    {
+        ["autozone"] = ("autozone", @"AUTO ?ZONE"),
+        ["coppel"] = ("coppel", @"\bCOPPEL\b"),
+        ["elektra"] = ("elektra", @"\b(ELEKTRA|EKT|MEGA)\b"),
+        ["tiendas_neto"] = ("neto", @"^\d+ NETO\b|TIENDAS? NETO\b"),
+        ["bara"] = ("bara", @"\bTIENDAS? BARA\b|^(\d+ )?BARA\b"),
+        ["waldos"] = ("waldos", @"\bWALDO"),
+        ["pharmacy_guadalajara"] = ("farmacias guadalajara", @"FARMACIAS? GUADALAJARA"),
+        ["pharmacy_ahorro"] = ("del ahorro", @"FARMACIAS? DEL AHORRO"),
+        ["pharmacy_similares"] = ("similares", @"FARMACIAS? (DE )?SIMILARES"),
+        ["pharmacy_sanpablo"] = ("san pablo", @"SAN PABLO FARMACIA|FARMACIAS? SAN PABLO"),
+        ["pizzeria_littlecaesars"] = ("little caesars", @"CAESARS"),
+        ["pizzeria_dominos"] = ("dominos", @"\bDOMINO'?S\b"),
+        ["supermarket_soriana"] = ("soriana", @"^SORIANA\b|SORIANA (HIPER|SUPER|MERCADO|EXPRESS)|MERCADO SORIANA"),
+        ["supermarket_lacomer"] = ("la comer", @"\bLA COMER\b"),
+        ["supermarket_fresko"] = ("fresko", @"\bFRESKO\b"),
+        ["supermarket_citymarket"] = ("city market", @"\bCITY MARKET\b")
+    };
+
+    // DENUE's own maximum search radius.
+    private const int MaxDenueRadiusMeters = 5000;
 
     private static readonly GeoJsonWriter GeoJsonWriter = new();
 
@@ -270,6 +297,11 @@ public class GeomarketingController : ControllerBase
                 results = await _placesService.SearchNearbyByTypeAsync(placeType, lat, lng, radiusMeters, cancellationToken);
             else if (PoiCategoryQueries.TryGetValue(category, out var query))
                 results = ChainNameFilter.Apply(query, await _placesService.SearchNearbyAsync(query, lat, lng, radiusMeters, cancellationToken));
+            else if (PoiChains.TryGetValue(category, out var chain))
+            {
+                var found = await _denueService.ListNearbyAsync(chain.Term, lat, lng, Math.Min(radiusMeters, MaxDenueRadiusMeters), cancellationToken);
+                results = found.Where(e => Regex.IsMatch(e.Name, chain.NamePattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).ToList();
+            }
             else
                 return BadRequest(new { message = "category is not a supported POI layer." });
 
@@ -278,7 +310,7 @@ public class GeomarketingController : ControllerBase
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
             _logger.LogError(ex, "POI category lookup failed for {Category} at {Lat},{Lng}", category, lat, lng);
-            return StatusCode(StatusCodes.Status502BadGateway, new { message = "Could not reach Google Places right now." });
+            return StatusCode(StatusCodes.Status502BadGateway, new { message = "Could not look up businesses right now." });
         }
     }
 
