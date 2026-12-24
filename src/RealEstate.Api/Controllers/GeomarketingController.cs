@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO;
 using Npgsql;
@@ -1202,8 +1203,22 @@ public class GeomarketingController : ControllerBase
     // this action returns) and returns immediately — same reasoning as BackfillViabilityMatches.
     [Authorize(Roles = "Admin")]
     [HttpPost("oportunidad/recompute")]
-    public IActionResult RecomputeOportunidad([FromQuery] string? giro)
+    public async Task<IActionResult> RecomputeOportunidad(
+        [FromQuery] string? giro,
+        [FromServices] IOptions<GoogleMapsOptions> googleMaps,
+        [FromQuery] bool confirm = false,
+        CancellationToken cancellationToken = default)
     {
+        if (!confirm)
+        {
+            // One Places call at most per AGEB and giro, and only for giros that can reach Google.
+            var agebs = await _db.AgebPopulations.CountAsync(cancellationToken);
+            var paidGiros = await _db.BusinessTypeCriteria.CountAsync(
+                g => (giro == null || g.Key == giro) && g.UsesGooglePlaces && g.CompetitorExclusionRadiusMeters != null,
+                cancellationToken);
+            return Conflict(RecomputeEstimate.For(agebs * paidGiros, 1, googleMaps.Value.PlacesApiEnabled, "combinaciones de zona y giro"));
+        }
+
         _ = Task.Run(async () =>
         {
             using var scope = _scopeFactory.CreateScope();

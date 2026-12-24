@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using RealEstate.Api.Data;
 using RealEstate.Api.Extensions;
 using RealEstate.Api.Models.DTOs;
@@ -226,7 +227,9 @@ public class ListingViabilityReportsController : ControllerBase
     // request-scoped _db) does not, which is exactly why it needs its own scope instead.
     [Authorize(Roles = "Admin")]
     [HttpPost("backfill-viability-matches")]
-    public async Task<IActionResult> BackfillViabilityMatches()
+    public async Task<IActionResult> BackfillViabilityMatches(
+        [FromServices] IOptions<GoogleMapsOptions> googleMaps,
+        [FromQuery] bool confirm = false)
     {
         var listingIds = await _db.Listings
             .Where(l => l.Status == ListingStatus.Active
@@ -236,6 +239,11 @@ public class ListingViabilityReportsController : ControllerBase
                         && !EF.Functions.ILike(l.Title, "%fraccionamiento%") && !EF.Functions.ILike(l.Description, "%fraccionamiento%"))))
             .Select(l => l.Id)
             .ToListAsync();
+
+        // Before anything with side effects, the stale-row purge below included.
+        if (!confirm)
+            return Conflict(RecomputeEstimate.For(listingIds.Count, ViabilityAnalysisService.MaxPlacesCallsPerAnalysis,
+                googleMaps.Value.PlacesApiEnabled, "propiedades"));
 
         // The query above only ever recomputes eligible listings — a listing that just became
         // ineligible (e.g. a house edited to mention "fraccionamiento", or no longer Active) is

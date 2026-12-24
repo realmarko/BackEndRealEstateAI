@@ -69,7 +69,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     // budget is spent, remaining criteria just skip the Places fallback for the rest of this
     // analysis (DENUE's own answer, usually "nothing found", still stands) rather than disabling
     // it mid-catalog in an order-dependent way that's hard to reason about.
-    private const int MaxPlacesCallsPerAnalysis = 10;
+    public const int MaxPlacesCallsPerAnalysis = 10;
 
     private const int HardBlockerScoreCap = 45;
 
