@@ -154,7 +154,7 @@ public class ResidentialAnalysisPdfService : IResidentialAnalysisPdfService
             col.Item().Text("Señales de la zona").FontSize(11).Bold().FontColor(Navy);
             if (analysis.PopulationDataAvailable)
             {
-                col.Item().PaddingTop(3).Text($"Población estimada en la zona censal: {analysis.PopulationInRadius:N0} habitantes.").FontSize(9);
+                col.Item().PaddingTop(3).Text($"Población estimada a 1 km: {analysis.PopulationInRadius:N0} habitantes.").FontSize(9);
             }
             if (analysis.AppreciationScore is { } score)
             {

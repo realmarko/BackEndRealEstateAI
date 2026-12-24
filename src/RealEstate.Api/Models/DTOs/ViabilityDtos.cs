@@ -51,6 +51,7 @@ public class BusinessTypeCriteriaUpdateDto
     public bool PrefersPrimaryRoadAccess { get; set; }
     public bool RequiresPavedStreetAccess { get; set; }
     public bool? PrefersHighTraffic { get; set; }
+    [System.ComponentModel.DataAnnotations.Range(0.1, 10)]
     public double? PopulationRadiusKm { get; set; }
     public int? MinPopulationInRadius { get; set; }
     // Same ceiling as the map's own count endpoints.

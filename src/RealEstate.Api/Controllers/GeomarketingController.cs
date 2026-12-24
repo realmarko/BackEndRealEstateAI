@@ -300,7 +300,7 @@ public class GeomarketingController : ControllerBase
 
         try
         {
-            var result = await _populationDensityService.GetAsync(lat, lng, cancellationToken);
+            var result = await _populationDensityService.GetAsync(lat, lng, cancellationToken: cancellationToken);
             return result is null
                 ? NotFound(new { message = "No population data covers this location yet." })
                 : Ok(result);

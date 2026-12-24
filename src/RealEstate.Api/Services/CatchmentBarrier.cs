@@ -5,11 +5,9 @@ using RealEstate.Api.Extensions;
 
 namespace RealEstate.Api.Services;
 
-// PopulationDensityService reports the whole AGEB (INEGI census block) containing a point as that
-// point's "nearby population" — a known approximation (see its own comment), not a true radius.
-// When a river/canal or railway actually crosses that AGEB, treating its far side as equally
-// reachable overstates how many of those people are realistic customers for a business at this
-// exact point (see docs/gemini-code-1797282605652.md and the Río Atoyac /propiedades/
+// PopulationDensityService counts everyone inside a circle around the point. When a river/canal or
+// railway crosses that circle, treating its far side as equally reachable overstates how many of
+// those people are realistic customers for a business at this exact point (see docs/gemini-code-1797282605652.md and the Río Atoyac /propiedades/
 // 52ed4bd5-7f1a-4ad3-9a17-2618ed43bce8 case that prompted this, 2026-12-15). This does NOT need a
 // routing engine: the AGEB's own population is already a flat density assumption over its area, so
 // splitting that same polygon by the barrier and keeping only the point's own side is a consistent

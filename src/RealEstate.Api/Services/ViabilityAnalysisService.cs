@@ -140,53 +140,51 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         }
     }
 
+    // Population within the radius, plus the share of it that's realistically reachable: people
+    // across a mapped river/canal/railway (see CatchmentBarrier) are discounted, but only within
+    // the first kilometer, where they'd walk. Farther out they drive and cross wherever there's a
+    // bridge, which the cut geometry knows nothing about.
+    private async Task<(PopulationDensityDto? Population, double Fraction)> LoadPopulationAsync(double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    {
+        PopulationDensityDto? population = null;
+        var fraction = 1.0;
+        try
+        {
+            population = await _populationDensityService.GetAsync(lat, lng, radiusMeters, cancellationToken);
+            if (population is not null)
+            {
+                var walkMeters = Math.Min(radiusMeters, PopulationDensityService.DefaultRadiusMeters);
+                var walkFraction = await CatchmentBarrier.ReachableFractionAsync(_db, PopulationDensityService.Circle(lat, lng, walkMeters), lat, lng, cancellationToken);
+                var walkPopulation = walkMeters == radiusMeters
+                    ? population
+                    : await _populationDensityService.GetAsync(lat, lng, walkMeters, cancellationToken);
+                fraction = ReachableShare(population.Population, walkPopulation?.Population ?? 0, walkFraction);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Population lookup failed during viability analysis at {Lat},{Lng}", lat, lng);
+        }
+        return (population, fraction);
+    }
+
+    // Only the walkable population is discounted; everyone farther out still counts.
+    public static double ReachableShare(int population, int walkPopulation, double walkFraction) =>
+        population <= 0 ? 1.0 : 1.0 - walkPopulation * (1.0 - walkFraction) / population;
+
+    private static int? Reachable(PopulationDensityDto? population, double fraction) =>
+        population is null ? null : (int)Math.Round(population.Population * fraction);
+
     public async Task<ViabilityAnalysisDto> AnalyzeAsync(double lat, double lng, ViabilityLotContext lot, CancellationToken cancellationToken = default)
     {
         var criteria = await _db.BusinessTypeCriteria.AsNoTracking().OrderBy(c => c.Id).ToListAsync(cancellationToken);
         var synergyRules = await _db.BusinessSynergyRules.AsNoTracking().ToListAsync(cancellationToken);
 
-        // Looked up once and reused by every business row below — the AGEB containing the point,
-        // not a true per-business-radius buffer (that would need per-radius spatial queries);
-        // documented as an approximation in each population check's Detail text. Only urban AGEBs
-        // are imported today (see database/data-imports/ageb-boundaries/README.md) — a rural/
-        // agricultural point genuinely has no AGEB covering it, which PopulationDataAvailable
-        // reflects below rather than treating as a failure.
-        PopulationDensityDto? population = null;
-        try
-        {
-            population = await _populationDensityService.GetAsync(lat, lng, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Population-density lookup failed during viability analysis at {Lat},{Lng}", lat, lng);
-        }
-
-        // See CatchmentBarrier's own comment: discounts the AGEB's population when a mapped river/
-        // canal/railway actually splits it, since the raw AGEB total silently assumes the whole
-        // block is equally reachable from this point. Re-fetches the AGEB boundary separately from
-        // PopulationDensityService's own cached DTO (which doesn't carry geometry) — one extra
-        // indexed polygon lookup, not worth changing that service's public contract for.
-        double catchmentBarrierFraction = 1.0;
-        if (population is not null)
-        {
-            try
-            {
-                var point = GeoFactory.Instance.CreatePoint(new Coordinate(lng, lat));
-                var agebBoundary = await _db.AgebPopulations.AsNoTracking()
-                    .Where(a => a.Boundary.Contains(point))
-                    .Select(a => a.Boundary)
-                    .FirstOrDefaultAsync(cancellationToken);
-                if (agebBoundary is not null)
-                {
-                    catchmentBarrierFraction = await CatchmentBarrier.ReachableFractionAsync(_db, agebBoundary, lat, lng, cancellationToken);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Catchment-barrier lookup failed during viability analysis at {Lat},{Lng}", lat, lng);
-            }
-        }
-        var effectivePopulation = population is not null ? (int)Math.Round(population.Population * catchmentBarrierFraction) : (int?)null;
+        // The headline figure (and the fallback for a giro with no radius of its own). Only urban
+        // AGEBs are imported (see database/data-imports/ageb-boundaries/README.md), so a lot with
+        // none in range has PopulationDataAvailable false rather than being treated as a failure.
+        var (population, catchmentBarrierFraction) = await LoadPopulationAsync(lat, lng, PopulationDensityService.DefaultRadiusMeters, cancellationToken);
+        var effectivePopulation = Reachable(population, catchmentBarrierFraction);
 
         var poiProximityTask = _poiProximityService.AnalizarAsync(lat, lng, cancellationToken);
         var transitTask = FindTransitGeneratorsAsync(lat, lng, cancellationToken);
@@ -349,10 +347,20 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // Shared across every criterion scored below (not reset per-criterion) — see
         // MaxPlacesCallsPerAnalysis's own comment for why the budget is per-analysis, not per-giro.
         var placesCallBudget = new PlacesCallBudget(MaxPlacesCallsPerAnalysis);
+        // Each giro judges the population inside its own radius; looked up once per distinct one.
+        var byRadius = new Dictionary<int, (PopulationDensityDto? Population, double Fraction)>();
         foreach (var criterion in criteria)
         {
+            var radiusMeters = criterion.PopulationRadiusKm is { } km and > 0
+                ? (int)Math.Round(km * 1000)
+                : PopulationDensityService.DefaultRadiusMeters;
+            if (!byRadius.TryGetValue(radiusMeters, out var inRadius))
+            {
+                inRadius = await LoadPopulationAsync(lat, lng, radiusMeters, cancellationToken);
+                byRadius[radiusMeters] = inRadius;
+            }
             result.Businesses.Add(await ScoreBusinessAsync(
-                criterion, lat, lng, lot, population, effectivePopulation, catchmentBarrierFraction, trafficCondition?.Level, nearbyTrafficCountStation is not null,
+                criterion, lat, lng, lot, inRadius.Population, Reachable(inRadius.Population, inRadius.Fraction), inRadius.Fraction, trafficCondition?.Level, nearbyTrafficCountStation is not null,
                 nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, placesCallBudget, cancellationToken));
         }
 
@@ -1040,18 +1048,18 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 var pop = effectivePopulation ?? population.Population;
                 var passed = criterion.MinPopulationInRadius is null || pop >= criterion.MinPopulationInRadius.Value;
                 // CatchmentBarrier's own comment: a river/canal/vía férrea mapeado que de verdad
-                // parte la zona censal reduce cuánta de esa población es alcanzable sin cruzarlo —
+                // parte el primer kilómetro reduce cuánta de esa población es alcanzable sin cruzarlo —
                 // se nota aquí en vez de mostrar el total crudo como si todo fuera igual de cercano.
                 var barrierNote = catchmentBarrierFraction < 1.0
-                    ? $" (ajustado de {population.Population:N0} por un río/canal/vía férrea que cruza la zona censal — solo ~{catchmentBarrierFraction:P0} queda de este lado)."
+                    ? $" (ajustado de {population.Population:N0} por un río/canal/vía férrea en el primer kilómetro — queda ~{catchmentBarrierFraction:P0})."
                     : ".";
                 checks.Add(new ViabilityCheckDto
                 {
                     Label = "Población cercana",
                     Passed = passed,
                     Detail = (criterion.MinPopulationInRadius is null
-                        ? $"Zona censal con {pop:N0} habitantes estimados"
-                        : $"Zona censal con {pop:N0} habitantes estimados ({(passed ? "cumple el mínimo recomendado de" : "por debajo del mínimo recomendado de")} {criterion.MinPopulationInRadius.Value:N0})") + barrierNote
+                        ? $"{pop:N0} habitantes estimados a {criterion.PopulationRadiusKm:0.##} km"
+                        : $"{pop:N0} habitantes estimados a {criterion.PopulationRadiusKm:0.##} km ({(passed ? "cumple el mínimo recomendado de" : "por debajo del mínimo recomendado de")} {criterion.MinPopulationInRadius.Value:N0})") + barrierNote
                 });
             }
         }

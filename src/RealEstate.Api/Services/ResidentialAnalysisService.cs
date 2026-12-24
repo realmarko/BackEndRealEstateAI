@@ -115,7 +115,7 @@ public class ResidentialAnalysisService : IResidentialAnalysisService
         PopulationDensityDto? population = null;
         try
         {
-            population = await _populationDensityService.GetAsync(lat, lng, cancellationToken);
+            population = await _populationDensityService.GetAsync(lat, lng, cancellationToken: cancellationToken);
         }
         catch (Exception ex)
         {
