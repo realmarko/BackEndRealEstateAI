@@ -14,6 +14,10 @@ public interface IPersistentCacheService
     // memory), so a caller already paying per call through it never pays twice for the same key
     // just because the process restarted.
     Task<T> GetOrCreateAsync<T>(string key, TimeSpan duration, Func<Task<T>> factory, CancellationToken cancellationToken = default);
+
+    // Read-only: the stored value if it hasn't expired, otherwise null. Never calls anything or
+    // writes, for a caller that may use what's already paid for but not buy more.
+    Task<T?> TryGetAsync<T>(string key, CancellationToken cancellationToken = default) where T : class;
 }
 
 public class PersistentCacheService : IPersistentCacheService
@@ -31,35 +35,8 @@ public class PersistentCacheService : IPersistentCacheService
 
     public async Task<T> GetOrCreateAsync<T>(string key, TimeSpan duration, Func<Task<T>> factory, CancellationToken cancellationToken = default)
     {
-        // L1: this process's own memory — avoids a DB round trip for the common case of the same
-        // key asked again soon after, within the same running process.
-        if (_memoryCache.TryGetValue(key, out T? cached))
-            return cached!;
-
-        // L2: the DB-backed entry, which outlives any single process.
-        await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
-        {
-            var entry = await db.ExternalApiCacheEntries.AsNoTracking()
-                .FirstOrDefaultAsync(e => e.Key == key && e.ExpiresAt > DateTime.UtcNow, cancellationToken);
-            if (entry is not null)
-            {
-                try
-                {
-                    var cachedValue = JsonSerializer.Deserialize<T>(entry.ValueJson)!;
-                    // The DB row's own remaining lifetime, not a fresh `duration` — rehydrating
-                    // into memory with the full duration every time would let this process keep
-                    // serving a value past the 24h this entry was actually meant to live for.
-                    _memoryCache.Set(key, cachedValue, entry.ExpiresAt - DateTime.UtcNow);
-                    return cachedValue;
-                }
-                catch (JsonException ex)
-                {
-                    // Shouldn't happen (this process wrote the only shape it ever writes), but a
-                    // corrupt/stale row is better treated as a miss than as a hard failure.
-                    _logger.LogWarning(ex, "Persistent cache entry for key {Key} failed to deserialize — treating as a miss", key);
-                }
-            }
-        }
+        var (found, stored) = await ReadAsync<T>(key, cancellationToken);
+        if (found) return stored!;
 
         var fresh = await factory();
 
@@ -80,5 +57,43 @@ public class PersistentCacheService : IPersistentCacheService
 
         _memoryCache.Set(key, fresh, duration);
         return fresh;
+    }
+
+    public async Task<T?> TryGetAsync<T>(string key, CancellationToken cancellationToken = default) where T : class =>
+        (await ReadAsync<T>(key, cancellationToken)).Value;
+
+    private async Task<(bool Found, T? Value)> ReadAsync<T>(string key, CancellationToken cancellationToken)
+    {
+        // L1: this process's own memory — avoids a DB round trip for the common case of the same
+        // key asked again soon after, within the same running process.
+        if (_memoryCache.TryGetValue(key, out T? cached))
+            return (true, cached);
+
+        // L2: the DB-backed entry, which outlives any single process.
+        await using (var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
+        {
+            var entry = await db.ExternalApiCacheEntries.AsNoTracking()
+                .FirstOrDefaultAsync(e => e.Key == key && e.ExpiresAt > DateTime.UtcNow, cancellationToken);
+            if (entry is not null)
+            {
+                try
+                {
+                    var cachedValue = JsonSerializer.Deserialize<T>(entry.ValueJson)!;
+                    // The DB row's own remaining lifetime, not a fresh `duration` — rehydrating
+                    // into memory with the full duration every time would let this process keep
+                    // serving a value past the 24h this entry was actually meant to live for.
+                    _memoryCache.Set(key, cachedValue, entry.ExpiresAt - DateTime.UtcNow);
+                    return (true, cachedValue);
+                }
+                catch (JsonException ex)
+                {
+                    // Shouldn't happen (this process wrote the only shape it ever writes), but a
+                    // corrupt/stale row is better treated as a miss than as a hard failure.
+                    _logger.LogWarning(ex, "Persistent cache entry for key {Key} failed to deserialize — treating as a miss", key);
+                }
+            }
+        }
+
+        return (false, default);
     }
 }
