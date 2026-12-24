@@ -29,6 +29,7 @@ public class ViabilityReportPdfService : IViabilityReportPdfService
     // Ranked highest-fit first — leads with the top matches, which is the whole point of the
     // report (not a generic listing walkthrough like the fact sheet).
     private const int MaxBusinessesShown = 9;
+    private const int MinOtherBusinessesShown = 3;
     private readonly string _siteUrl;
 
     static ViabilityReportPdfService()
@@ -43,7 +44,7 @@ public class ViabilityReportPdfService : IViabilityReportPdfService
 
     public byte[] Generate(ListingDto listing, ViabilityAnalysisDto analysis, byte[]? mapImage = null)
     {
-        var ranked = analysis.Businesses.OrderByDescending(b => b.Score).Take(MaxBusinessesShown).ToList();
+        var ranked = ViabilityRanking.Top(analysis.Businesses, MaxBusinessesShown, MinOtherBusinessesShown);
 
         var document = Document.Create(container =>
         {
@@ -55,7 +56,7 @@ public class ViabilityReportPdfService : IViabilityReportPdfService
 
                 page.Header().Element(c => ComposeHeader(c, listing, analysis, _siteUrl));
 
-                var topBusiness = analysis.Businesses.OrderByDescending(b => b.Score).FirstOrDefault();
+                var topBusiness = ranked.FirstOrDefault();
 
                 page.Content().PaddingTop(16).Column(column =>
                 {
@@ -305,7 +306,7 @@ public class ViabilityReportPdfService : IViabilityReportPdfService
         {
             col.Item().Row(row =>
             {
-                row.RelativeItem().Text(business.DisplayName).FontSize(12).Bold().FontColor(Navy);
+                row.RelativeItem().Text(business.IsChain ? $"{business.DisplayName} (cadena comercial)" : business.DisplayName).FontSize(12).Bold().FontColor(Navy);
                 row.ConstantItem(60).AlignRight().Text($"{business.Score}%").FontSize(14).Bold().FontColor(scoreColor);
             });
 

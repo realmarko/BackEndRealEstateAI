@@ -1384,6 +1384,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             Key = criterion.Key,
             DisplayName = criterion.DisplayName,
+            IsChain = ChainTerrainRules.IsChain(criterion),
             Score = disqualified ? 0 : (cappedSeverely ? SevereHardBlockerScoreCap : (capped ? HardBlockerScoreCap : rawScore)),
             ScoreCapReason = disqualified
                 ? string.Join(" ", disqualifications)

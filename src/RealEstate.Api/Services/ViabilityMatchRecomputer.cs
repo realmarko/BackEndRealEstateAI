@@ -12,7 +12,6 @@ public static class ViabilityMatchRecomputer
     // 80, not some other cutoff — the user's own ask ("terrenos que en el análisis de viabilidad
     // comercial quedan con 80% o más") is the one place this threshold is specified; nothing in
     // BusinessTypeCriteria itself suggests a number, so this is deliberately NOT read from there.
-    private const int ViabilityMatchThreshold = 80;
 
     public static ViabilityLotContext BuildLotContext(Listing listing) => new(
         FrontageMeters: (double?)listing.FrontageWidthMeters,
@@ -71,7 +70,7 @@ public static class ViabilityMatchRecomputer
             if (listing.IsCommercialViabilityEligible())
             {
                 var analysis = await viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, BuildLotContext(listing), cancellationToken);
-                foreach (var business in analysis.Businesses.Where(b => b.Score >= ViabilityMatchThreshold))
+                foreach (var business in analysis.Businesses.Where(b => b.Score >= ViabilityRanking.FitThreshold))
                 {
                     db.ListingViabilityMatches.Add(new ListingViabilityMatch
                     {

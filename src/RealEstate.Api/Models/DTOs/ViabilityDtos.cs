@@ -79,6 +79,8 @@ public class BusinessViabilityDto
 {
     public string Key { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
+    // A commercial chain's giro, shown first when the lot is fit for it (see ViabilityRanking).
+    public bool IsChain { get; set; }
     // 0-100. See ViabilityAnalysisService for the weighting.
     public int Score { get; set; }
     // Set when either a hard-blocker check (flood risk, unresolved liens/debts) caps the score,
