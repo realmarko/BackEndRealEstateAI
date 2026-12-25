@@ -26,6 +26,22 @@ public class ListingSearchExtensionsTests
         Assert.Equal(["b"], result);
     }
 
+    [Theory]
+    [InlineData(PavedStreetFilter.Paved, "paved")]
+    [InlineData(PavedStreetFilter.Unpaved, "unpaved")]
+    [InlineData(PavedStreetFilter.Unspecified, "unknown")]
+    public void PavedStreet_SeparatesTheThreeAnswers(PavedStreetFilter filter, string expected)
+    {
+        var paved = Make("paved");
+        paved.HasPavedStreet = true;
+        var unpaved = Make("unpaved");
+        unpaved.HasPavedStreet = false;
+
+        var result = Titles(new() { PavedStreet = filter }, paved, unpaved, Make("unknown"));
+
+        Assert.Equal([expected], result);
+    }
+
     [Fact]
     public void Search_MatchesTitleOrAddressIgnoringCase()
     {

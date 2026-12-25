@@ -34,6 +34,11 @@ public static class ListingSearchExtensions
             query = query.Where(l => l.IsCornerLot == q.CornerLot);
         if (q.VialidadType.HasValue)
             query = query.Where(l => l.PrimaryVialidadType == q.VialidadType);
+        if (q.PavedStreet.HasValue)
+        {
+            bool? paved = q.PavedStreet switch { PavedStreetFilter.Paved => true, PavedStreetFilter.Unpaved => false, _ => null };
+            query = query.Where(l => l.HasPavedStreet == paved);
+        }
         if (q.AcceptsCashPayment.HasValue)
             query = query.Where(l => l.AcceptsCashPayment == q.AcceptsCashPayment);
         if (q.AcceptsBankFinancing.HasValue)

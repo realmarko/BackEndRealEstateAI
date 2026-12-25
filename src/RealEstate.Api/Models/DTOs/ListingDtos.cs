@@ -363,6 +363,14 @@ public class UpdateListingOwnerContactDto
     [EmailAddress, MaxLength(320)] public string? OwnerContactEmail { get; set; }
 }
 
+// The street's surface as the owner answered it; Unspecified is "nobody said".
+public enum PavedStreetFilter
+{
+    Paved,
+    Unpaved,
+    Unspecified
+}
+
 public class ListingSearchQuery
 {
     public string? City { get; set; }
@@ -384,6 +392,7 @@ public class ListingSearchQuery
 
     public bool? CornerLot { get; set; }
     public VialidadType? VialidadType { get; set; }
+    public PavedStreetFilter? PavedStreet { get; set; }
     public bool? AcceptsCashPayment { get; set; }
     public bool? AcceptsBankFinancing { get; set; }
     public bool? AcceptsInfonavitFovissste { get; set; }
