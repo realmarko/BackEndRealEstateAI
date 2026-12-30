@@ -387,7 +387,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // A competitor rules a giro out, a synergy only nudges its score, so the priority giros' and
         // chains' competitors are looked up before anything else can spend the Places budget. One at a
         // time: the budget isn't thread-safe. A failed lookup stays in its task until that giro is scored.
-        var chainCompetitors = new Dictionary<BusinessTypeCriteria, Task<(List<DenueEstablishment>, string?, bool)>>();
+        var chainCompetitors = new Dictionary<BusinessTypeCriteria, Task<(List<DenueEstablishment>, string?, string?)>>();
         foreach (var chain in ChainTerrainRules.BudgetOrder(criteria).Where(c =>
             (ChainTerrainRules.PriorityKeys.Contains(c.Key) || ChainTerrainRules.IsChain(c)) && c.CompetitorExclusionRadiusMeters is not null))
         {
@@ -517,7 +517,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
     // Who competes with this giro inside its own radius: DENUE, then (budget permitting) Places when
     // DENUE has nothing. A DENUE failure is thrown for ScoreBusinessAsync to report.
-    private async Task<(List<DenueEstablishment> Establishments, string? Source, bool PlacesSkippedByBudget)> LookupCompetitorsAsync(
+    private async Task<(List<DenueEstablishment> Establishments, string? Source, string? NotEvaluated)> LookupCompetitorsAsync(
         BusinessTypeCriteria criterion, double lat, double lng, PlacesCallBudget placesCallBudget, CancellationToken cancellationToken)
     {
         var establishments = await _denueService.ListChainAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters!.Value, cancellationToken);
@@ -527,13 +527,13 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // all yet. Only tried when DENUE found literally nothing: never doubles the call
         // (and its cost) for the common case where DENUE already answered, and never
         // risks duplicate/mismatched entries from merging two sources.
-        // Tracks specifically "we wanted to check Places but the per-analysis budget was
-        // already spent" — distinct from "DENUE already found something" (establishments.Count
+        // notEvaluated says why a Places check we wanted never got an answer (budget already spent, or
+        // the call failed) — distinct from "DENUE already found something" (establishments.Count
         // > 0, never even tries Places) and from a genuine empty Places result. Needed so an
         // unchecked giro reports "no se pudo evaluar" below instead of a false "sin
         // competidores", which would silently clear a hard disqualifier (competitorDisqualifiers,
         // forces Score to 0) for a competitor we simply never looked for.
-        var placesSkippedByBudget = false;
+        string? notEvaluated = null;
         string? source = null;
         if (establishments.Count == 0 && criterion.UsesGooglePlaces)
         {
@@ -548,15 +548,16 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
                 {
                     _logger.LogWarning(ex, "Google Places competitor fallback failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
+                    notEvaluated = "No se pudo evaluar: no se pudo completar la consulta externa.";
                 }
             }
             else
             {
-                placesSkippedByBudget = true;
+                notEvaluated = "No se pudo evaluar: se alcanzó el límite de consultas externas para este análisis.";
             }
         }
 
-        return (establishments, source, placesSkippedByBudget);
+        return (establishments, source, notEvaluated);
     }
 
     private async Task<BusinessViabilityDto> ScoreBusinessAsync(
@@ -576,7 +577,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         NearbyWaterFeature? nearestWater,
         List<BusinessSynergyRule> synergyRules,
         PlacesCallBudget placesCallBudget,
-        Task<(List<DenueEstablishment>, string?, bool)>? prefetchedCompetitors,
+        Task<(List<DenueEstablishment>, string?, string?)>? prefetchedCompetitors,
         bool? deadEnd,
         NearbyWaterFeature? nearestRiver,
         CancellationToken cancellationToken)
@@ -1232,7 +1233,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             try
             {
-                var (establishments, source, placesSkippedByBudget) = await (prefetchedCompetitors
+                var (establishments, source, notEvaluated) = await (prefetchedCompetitors
                     ?? LookupCompetitorsAsync(criterion, lat, lng, placesCallBudget, cancellationToken));
                 competitorsDataSource = source;
 
@@ -1247,14 +1248,12 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 informationalChecks.Add(new ViabilityCheckDto
                 {
                     Label = "Competencia directa",
-                    Passed = placesSkippedByBudget ? null : passed,
-                    Detail = placesSkippedByBudget
-                        ? "No se pudo evaluar: se alcanzó el límite de consultas externas para este análisis."
-                        : passed
+                    Passed = notEvaluated is null ? passed : null,
+                    Detail = notEvaluated ?? (passed
                             ? $"Sin competidores de este giro registrados dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
-                            : $"{establishments.Count} competidor(es) de este giro dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
+                            : $"{establishments.Count} competidor(es) de este giro dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m.")
                 });
-                if (!passed && !placesSkippedByBudget)
+                if (!passed && notEvaluated is null)
                 {
                     competitorDisqualifiers.Add($"competencia directa de este giro a {establishments.Min(e => GeoFactory.DistanceMeters(lat, lng, e.Lat, e.Lng)):N0} m");
                 }
