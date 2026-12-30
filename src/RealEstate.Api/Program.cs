@@ -144,6 +144,7 @@ builder.Services.AddHttpClient<IGoogleTrafficService, GoogleTrafficService>(clie
 // Places API (New) Text Search — competitor-search fallback for when DENUE has nothing (see
 // GoogleMapsOptions.PlacesApiKey and GooglePlacesService's own comments). Same GoogleMapsOptions
 // section, its own HttpClient/timeout since this is a separate, paid, per-request Google API.
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient<IGooglePlacesService, GooglePlacesService>(client => client.Timeout = TimeSpan.FromSeconds(5))
     .AddExternalApiResilience();
 

@@ -18,7 +18,7 @@ public class AuthorizationContractTests
         "Errors.Report", "PageViews.Record", "Inquiries.Create", "Leads.CreateSellerLead",
         "Fraccionamientos.Contact", "Fraccionamientos.IngestCandidates",
         "Geomarketing.AreaDemographics",
-        "ListingComparables.Cma", "ListingViabilityReports.RequestViabilityReport",
+        "ListingComparables.Cma",
         "Listings.RecordView", "Listings.ParseMapSearch", "Listings.ContactOwner", "Listings.ProdSyncImport",
     ];
 
@@ -43,6 +43,16 @@ public class AuthorizationContractTests
             .ToList();
 
         Assert.Empty(unexpected);
+    }
+
+    [Theory]
+    [InlineData("ListingViabilityReports.GetViabilityReportPdf")]
+    [InlineData("ListingViabilityReports.RequestViabilityReport")]
+    public void ViabilityReportsRequireASession(string name)
+    {
+        var (_, controller, action) = Actions.Single(a => a.Name == name);
+
+        Assert.True(RequiresSession(controller, action));
     }
 
     [Theory]

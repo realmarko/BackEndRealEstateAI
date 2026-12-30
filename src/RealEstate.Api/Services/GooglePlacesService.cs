@@ -15,6 +15,10 @@ public record NearbyPlace(string Name, string? Address, double? Rating, double L
 
 public interface IGooglePlacesService
 {
+    // False with the kill switch off or for an anonymous caller: an empty answer then means "not
+    // asked", not "nothing there".
+    bool IsEnabled => true;
+
     // Fallback competitor search for when DENUE genuinely has nothing registered for a
     // brand/giro that demonstrably exists (INEGI's census lags real openings) — see
     // ViabilityAnalysisService.ScoreBusinessAsync's own "Competencia directa" check, the only
@@ -76,12 +80,20 @@ public class GooglePlacesService : IGooglePlacesService
     private readonly GoogleMapsOptions _options;
     private readonly IPersistentCacheService _cache;
 
-    public GooglePlacesService(HttpClient http, IOptions<GoogleMapsOptions> options, IPersistentCacheService cache)
+    private readonly IHttpContextAccessor? _httpContext;
+
+    // Only registered users spend Places calls. No request at all means a background job.
+    private bool CallerMayBuy => _httpContext?.HttpContext is not { } http || http.User.Identity?.IsAuthenticated == true;
+
+    public GooglePlacesService(HttpClient http, IOptions<GoogleMapsOptions> options, IPersistentCacheService cache, IHttpContextAccessor? httpContext = null)
     {
+        _httpContext = httpContext;
         _http = http;
         _options = options.Value;
         _cache = cache;
     }
+
+    public bool IsEnabled => _options.PlacesApiEnabled && CallerMayBuy;
 
     public async Task<List<DenueEstablishment>> SearchNearbyAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
@@ -124,7 +136,7 @@ public class GooglePlacesService : IGooglePlacesService
     // fresh. With it off, a miss is an empty answer that is NOT stored, so turning it back on asks
     // Google instead of serving that emptiness for 30 days.
     private async Task<List<T>> CachedOrFetchAsync<T>(string cacheKey, Func<Task<List<T>>> fetch, CancellationToken cancellationToken) =>
-        _options.PlacesApiEnabled
+        IsEnabled
             ? await _cache.GetOrCreateAsync(cacheKey, CacheDuration, fetch, cancellationToken)
             : await _cache.TryGetAsync<List<T>>(cacheKey, cancellationToken) ?? new List<T>();
 

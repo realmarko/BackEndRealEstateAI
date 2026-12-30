@@ -162,6 +162,7 @@ public class GeomarketingController : ControllerBase
     // over for the same popular listings. Query is hardcoded to "school", not caller-supplied
     // (unlike business-density's AllowedSearchTerms safelist above) — a paid API proxy should never
     // accept an arbitrary search term from the client at all.
+    [RejectExpiredToken]
     [HttpGet("nearby-schools")]
     public async Task<ActionResult<List<NearbySchoolDto>>> NearbySchools([FromQuery] double lat, [FromQuery] double lng, CancellationToken cancellationToken)
     {
@@ -235,6 +236,7 @@ public class GeomarketingController : ControllerBase
     // every visitor's own browser, on every single radius-click, the same billed-API gap already
     // fixed once for nearby-schools (2026-12-09) — GooglePlacesService.SearchNearbyAsync's own
     // 30-day cache now covers this the same way.
+    [Authorize]
     [HttpGet("places-count")]
     public async Task<ActionResult<BusinessDensityDto>> PlacesCount(
         [FromQuery] string searchTerm,
@@ -273,6 +275,7 @@ public class GeomarketingController : ControllerBase
     // toggle. `radiusMeters` replaces the old viewport-rectangle bounds filter (Places' own
     // circle/radius search can't take an arbitrary rectangle) — the caller derives a circle from
     // its own current viewport, already clamped client-side to MaxPoiCategoryRadiusMeters.
+    [RejectExpiredToken]
     [HttpGet("poi-category")]
     public async Task<ActionResult<List<PoiPlaceDto>>> PoiCategory(
         [FromQuery] string category,
@@ -293,6 +296,10 @@ public class GeomarketingController : ControllerBase
         // like business-density's own 5000 cap above.
         if (radiusMeters is <= 0 or > 50000)
             return BadRequest(new { message = "radiusMeters must be between 1 and 50000." });
+
+        // The layers Google answers are for registered users; the DENUE chains are free and public.
+        if (!PoiChains.ContainsKey(category) && User?.Identity?.IsAuthenticated != true)
+            return Unauthorized();
 
         try
         {
@@ -1097,6 +1104,7 @@ public class GeomarketingController : ControllerBase
     // de 1 km alrededor de cada AGEB del viewport, con percentil calculado DENTRO del viewport
     // visible (no city-wide — ver OportunidadService). Mismo policy de rate-limit que
     // competitor-density/appreciation-potential: cada AGEB dispara una llamada DENUE real.
+    [RejectExpiredToken]
     [HttpGet("oportunidad")]
     [EnableRateLimiting("geomarketing")]
     public async Task<ActionResult<List<OportunidadDto>>> GetOportunidad(

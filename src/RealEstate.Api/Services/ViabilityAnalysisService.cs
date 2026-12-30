@@ -47,7 +47,21 @@ public record ViabilityLotContext(
     double? AccessPointLatitude = null,
     double? AccessPointLongitude = null,
     // What whoever published the lot says about its street; null lets OpenStreetMap decide.
-    bool? IsDeadEndStreet = null);
+    bool? IsDeadEndStreet = null)
+{
+    // Which giros this analysis may ask Google about; see PlacesScope.
+    public PlacesScope Places { get; init; } = PlacesScope.All;
+}
+
+// An analysis asks about all giros within the per-analysis budget; a visitor picking one the budget
+// didn't reach asks about that one only.
+public sealed record PlacesScope(bool Everything, string? GiroKey)
+{
+    public static readonly PlacesScope All = new(true, null);
+    public static PlacesScope Only(string giroKey) => new(false, giroKey);
+    public bool Includes(string giroKey) => Everything || GiroKey == giroKey;
+}
+
 
 public interface IViabilityAnalysisService
 {
@@ -391,7 +405,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         foreach (var chain in ChainTerrainRules.BudgetOrder(criteria).Where(c =>
             (ChainTerrainRules.PriorityKeys.Contains(c.Key) || ChainTerrainRules.IsChain(c)) && c.CompetitorExclusionRadiusMeters is not null))
         {
-            var lookup = LookupCompetitorsAsync(chain, lat, lng, placesCallBudget, cancellationToken);
+            var lookup = LookupCompetitorsAsync(chain, lat, lng, lot.Places, placesCallBudget, cancellationToken);
             await Task.WhenAny(lookup);
             chainCompetitors[chain] = lookup;
         }
@@ -518,7 +532,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     // Who competes with this giro inside its own radius: DENUE, then (budget permitting) Places when
     // DENUE has nothing. A DENUE failure is thrown for ScoreBusinessAsync to report.
     private async Task<(List<DenueEstablishment> Establishments, string? Source, string? NotEvaluated)> LookupCompetitorsAsync(
-        BusinessTypeCriteria criterion, double lat, double lng, PlacesCallBudget placesCallBudget, CancellationToken cancellationToken)
+        BusinessTypeCriteria criterion, double lat, double lng, PlacesScope scope, PlacesCallBudget placesCallBudget, CancellationToken cancellationToken)
     {
         var establishments = await _denueService.ListChainAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters!.Value, cancellationToken);
 
@@ -537,13 +551,18 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         string? source = null;
         if (establishments.Count == 0 && criterion.UsesGooglePlaces)
         {
-            if (placesCallBudget.TryConsume())
+            if (!scope.Includes(criterion.Key))
+            {
+                notEvaluated = "Sin verificar: DENUE no registra competidores y no se ha consultado en Google.";
+            }
+            else if (placesCallBudget.TryConsume())
             {
                 try
                 {
                     var places = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters!.Value, cancellationToken));
                     establishments = places;
                     if (establishments.Count > 0) source = "google_places";
+                    else if (!_placesService.IsEnabled) notEvaluated = "Sin verificar: no se consultó en Google.";
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
                 {
@@ -1229,13 +1248,15 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
         var nearbyCompetitors = new List<NearbyBusinessDto>();
         string? competitorsDataSource = null;
+        var competitionUnverified = false;
         if (criterion.CompetitorExclusionRadiusMeters is not null)
         {
             try
             {
                 var (establishments, source, notEvaluated) = await (prefetchedCompetitors
-                    ?? LookupCompetitorsAsync(criterion, lat, lng, placesCallBudget, cancellationToken));
+                    ?? LookupCompetitorsAsync(criterion, lat, lng, lot.Places, placesCallBudget, cancellationToken));
                 competitorsDataSource = source;
+                competitionUnverified = notEvaluated is not null;
 
                 // Still shown in informationalChecks (not checks) so it never dilutes the plain
                 // pass/fail ratio below. A real competitor disqualifies the giro outright
@@ -1328,7 +1349,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     _logger.LogWarning(ex, "DENUE synergy lookup failed for rule {RuleId}, keyword {Keyword} at {Lat},{Lng}", rule.Id, keyword, lat, lng);
                 }
             }
-            if (nearbyCount == 0 && criterion.UsesGooglePlaces && placesCallBudget.TryConsume())
+            if (nearbyCount == 0 && criterion.UsesGooglePlaces && lot.Places.Includes(criterion.Key) && placesCallBudget.TryConsume())
             {
                 try
                 {
@@ -1415,6 +1436,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         return new BusinessViabilityDto
         {
             Key = criterion.Key,
+            CompetitionUnverified = competitionUnverified,
             DisplayName = criterion.DisplayName,
             IsChain = ChainTerrainRules.IsChain(criterion),
             Score = disqualified ? 0 : (cappedSeverely ? SevereHardBlockerScoreCap : (capped ? HardBlockerScoreCap : rawScore)),

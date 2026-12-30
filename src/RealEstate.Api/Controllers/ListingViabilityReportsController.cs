@@ -70,32 +70,45 @@ public class ListingViabilityReportsController : ControllerBase
         _scopeFactory = scopeFactory;
     }
 
-    // GET /api/listings/5/viability-preview — the free, ungated part of the "Reporte de
-    // Viabilidad Comercial" lead magnet: every business type's score + why, shown directly on
-    // the listing-detail page. Only the PDF (ViabilityReport below) is gated behind a name/email.
-    // Anonymous, its own rate limit (see Program.cs's "viability" policy) since this fans out to
-    // several DENUE calls per request, not just one.
+    // GET /api/listings/5/viability-preview — every business type's score + why for registered users;
+    // anonymous visitors get a ViabilityTeaser, which spends no Places calls. Its own rate limit (see
+    // Program.cs's "viability" policy) since this fans out to several DENUE calls per request.
     [EnableRateLimiting("viability")]
+    [RejectExpiredToken]
     [HttpGet("{id:guid}/viability-preview")]
-    public async Task<ActionResult<ViabilityAnalysisDto>> GetViabilityPreview(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<ViabilityAnalysisDto>> GetViabilityPreview(Guid id, CancellationToken cancellationToken, [FromQuery] string? giro = null)
     {
         var listing = await _db.Listings.AsNoTracking().Include(l => l.LandUseCategory).FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
         if (listing is null) return NotFound();
         if (!listing.IsCommercialViabilityEligible()) return NotFound();
 
-        var analysis = await _cache.GetOrCreateAsync(ViabilityPreviewCache.Key(id), async entry =>
+        var signedIn = User?.Identity?.IsAuthenticated == true;
+        if (giro is not null && !signedIn) return Unauthorized();
+
+        // Only catalog keys reach the cache and the analysis.
+        if (giro is not null && !await _db.BusinessTypeCriteria.AnyAsync(c => c.Key == giro, cancellationToken))
+            return BadRequest(new { message = "giro is not a supported business category." });
+
+        // The page's analysis asks Google within its budget; picking a giro it didn't reach asks about
+        // that one only.
+        var cacheKey = giro is not null ? ViabilityPreviewCache.GiroKey(id, listing.UpdatedAt, giro)
+            : signedIn ? ViabilityPreviewCache.Key(id)
+            : ViabilityPreviewCache.AnonymousKey(id, listing.UpdatedAt);
+        var places = giro is null ? PlacesScope.All : PlacesScope.Only(giro);
+        var analysis = await _cache.GetOrCreateAsync(cacheKey, async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = ViabilityPreviewCache.Duration;
-            return await _viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, ViabilityMatchRecomputer.BuildLotContext(listing), cancellationToken);
+            var lot = ViabilityMatchRecomputer.BuildLotContext(listing) with { Places = places };
+            var result = await _viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, lot, cancellationToken);
+            return signedIn ? result : ViabilityTeaser.Trim(result);
         });
 
         return Ok(analysis);
     }
 
-    // GET /api/listings/5/viability-report-pdf — the ungated half of the lead magnet: same PDF as
-    // RequestViabilityReport below, but anonymous, no name/email, no Inquiry row. Exists alongside
-    // that POST endpoint (left untouched) because the viability-report-page's "Descargar Reporte
-    // PDF" button is an explicit no-lead-capture download, by product decision.
+    // GET /api/listings/5/viability-report-pdf — same PDF as RequestViabilityReport below, for a
+    // registered user, with no name/email form and no Inquiry row.
+    [Authorize]
     [EnableRateLimiting("fact-sheet")]
     [HttpGet("{id:guid}/viability-report-pdf")]
     public async Task<IActionResult> GetViabilityReportPdf(Guid id, CancellationToken cancellationToken)
@@ -103,13 +116,10 @@ public class ListingViabilityReportsController : ControllerBase
         var listing = await LoadViabilityEligibleListingAsync(id, cancellationToken);
         if (listing is null) return NotFound();
 
-        // isAuthenticated: false — no lead was captured for this download, so ListingExtensions.ToDto
-        // must keep the owner's real email/phone redacted (see its own comment on why that flag is
-        // mandatory at every call site). useCache: true reuses the same entry GetViabilityPreview
-        // populates — a visitor who already loaded the live page and then clicks "Descargar PDF"
-        // moments later shouldn't pay for a second DENUE fan-out.
+        // isAuthenticated: false keeps the owner's email/phone out of the downloadable file (no lead
+        // was captured). useCache: true reuses the entry GetViabilityPreview populates.
         var pdfBytes = await GenerateViabilityReportPdfAsync(listing, isAuthenticated: false, useCache: true, cancellationToken);
-        _logger.LogInformation("Anonymous viability-report PDF downloaded for listing {ListingId}", id);
+        _logger.LogInformation("Viability-report PDF downloaded for listing {ListingId}", id);
         return File(pdfBytes, "application/pdf", $"viabilidad-comercial-{listing.Id}.pdf");
     }
 
@@ -323,6 +333,7 @@ public class ListingViabilityReportsController : ControllerBase
     // email just to see the document they were promised. Also leaves an Inquiry row (SenderId
     // null — there's no account) so the listing owner sees "someone requested a viability
     // report" in their own Inquiries inbox, same as any other lead.
+    [Authorize]
     [EnableRateLimiting("fact-sheet")]
     [HttpPost("{id:guid}/viability-report")]
     public async Task<IActionResult> RequestViabilityReport(Guid id, ViabilityReportRequestDto dto, CancellationToken cancellationToken)

@@ -81,6 +81,9 @@ public class BusinessViabilityDto
     public string DisplayName { get; set; } = string.Empty;
     // A commercial chain's giro, shown first when the lot is fit for it (see ViabilityRanking).
     public bool IsChain { get; set; }
+    // DENUE found no competitor and Google was not (successfully) asked, so the score may be
+    // missing a disqualifier.
+    public bool CompetitionUnverified { get; set; }
     // 0-100. See ViabilityAnalysisService for the weighting.
     public int Score { get; set; }
     // Set when either a hard-blocker check (flood risk, unresolved liens/debts) caps the score,
@@ -267,6 +270,8 @@ public class ViabilityAnalysisDto
     public double? SocioeconomicScore { get; set; }
     public bool PopulationDataAvailable { get; set; }
     public List<BusinessViabilityDto> Businesses { get; set; } = new();
+    // Giros left out of an anonymous visitor's teaser (see ViabilityTeaser); 0 for registered users.
+    public int HiddenBusinesses { get; set; }
     // "Qué hay cerca" — the same 500 m/1000 m DENUE-category breakdown as Lead's own
     // GET /{id}/poi-proximity (PoiProximityService), shared across every business type unlike
     // NearbyCompetitors which is per-type. Replaced the old TrafficGenerators field (2026-12-01):
