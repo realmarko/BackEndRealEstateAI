@@ -17,6 +17,21 @@ public static class ChainTerrainRules
     public static bool IsChain(BusinessTypeCriteria criterion) =>
         !string.IsNullOrWhiteSpace(criterion.OwnBrandNames) || UnbrandedChainKeys.Contains(criterion.Key);
 
+    // The giros an analysis must always check against Places when DENUE has nothing (the product
+    // owner's list; convenience_store is where OXXO lives). Keep it no longer than
+    // ViabilityAnalysisService.MaxPlacesCallsPerAnalysis, or the last ones stop being guaranteed.
+    public static readonly IReadOnlyList<string> PriorityKeys = new[]
+    {
+        "tiendas_3b", "supermarket_bodega_aurrera", "aurrera_express", "convenience_store", "gas_station",
+        "pizzeria_dominos", "pharmacy_guadalajara", "pharmacy_ahorro", "pharmacy_similares",
+        "autozone"
+    };
+
+    // The order an analysis spends its Places budget in: the priority giros, the other chains, then
+    // the rest. OrderBy is stable, so catalog order holds within each group.
+    public static IEnumerable<BusinessTypeCriteria> BudgetOrder(IEnumerable<BusinessTypeCriteria> criteria) =>
+        criteria.OrderBy(c => PriorityKeys.Contains(c.Key) ? 0 : IsChain(c) ? 1 : 2);
+
     // Only confirmed facts rule a lot out: an unknown street or surface never does.
     public static List<ChainTerrainDisqualifier> Evaluate(
         BusinessTypeCriteria criterion, NearbyWaterFeature? nearestRiver, bool? deadEnd, bool? hasPavedStreet)

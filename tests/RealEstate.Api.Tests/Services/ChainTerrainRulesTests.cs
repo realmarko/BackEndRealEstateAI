@@ -37,4 +37,18 @@ public class ChainTerrainRulesTests
     {
         Assert.Empty(ChainTerrainRules.Evaluate(Giro("single_family_house"), River(5), true, false));
     }
+
+    [Fact]
+    public void Priority_giros_come_first_then_chains_then_the_rest()
+    {
+        var criteria = new[] { Giro("spa"), Giro("bara", "BARA"), Giro("boutique"), Giro("gas_station"), Giro("tiendas_3b", "3B") };
+
+        Assert.Equal(new[] { "gas_station", "tiendas_3b", "bara", "spa", "boutique" }, ChainTerrainRules.BudgetOrder(criteria).Select(c => c.Key));
+    }
+
+    [Fact]
+    public void Every_priority_giro_fits_in_the_places_budget()
+    {
+        Assert.True(ChainTerrainRules.PriorityKeys.Count <= ViabilityAnalysisService.MaxPlacesCallsPerAnalysis);
+    }
 }

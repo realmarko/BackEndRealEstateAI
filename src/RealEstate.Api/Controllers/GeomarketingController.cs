@@ -208,8 +208,12 @@ public class GeomarketingController : ControllerBase
 
         try
         {
-            var count = (await _denueService.ListChainAsync(searchTerm, lat, lng, radiusMeters)).Count;
-            return Ok(new BusinessDensityDto { Count = count });
+            var found = await _denueService.ListChainAsync(searchTerm, lat, lng, radiusMeters);
+            return Ok(new BusinessDensityDto
+            {
+                Count = found.Count,
+                Places = found.Select(e => new PoiPlaceDto { Name = e.Name, Lat = e.Lat, Lng = e.Lng }).ToList()
+            });
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {

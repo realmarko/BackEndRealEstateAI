@@ -71,6 +71,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     // budget is spent, remaining criteria just skip the Places fallback for the rest of this
     // analysis (DENUE's own answer, usually "nothing found", still stands) rather than disabling
     // it mid-catalog in an order-dependent way that's hard to reason about.
+    // Competitors of the priority giros spend it first, then the other chains' competitors, then
+    // synergies and the remaining giros (ChainTerrainRules.BudgetOrder).
     public const int MaxPlacesCallsPerAnalysis = 10;
 
     private const int HardBlockerScoreCap = 45;
@@ -382,7 +384,21 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         var placesCallBudget = new PlacesCallBudget(MaxPlacesCallsPerAnalysis);
         // Each giro judges the population inside its own radius; looked up once per distinct one.
         var byRadius = new Dictionary<int, (PopulationDensityDto? Population, double Fraction)>();
-        foreach (var criterion in criteria)
+        // A competitor rules a giro out, a synergy only nudges its score, so the priority giros' and
+        // chains' competitors are looked up before anything else can spend the Places budget. One at a
+        // time: the budget isn't thread-safe. A failed lookup stays in its task until that giro is scored.
+        var chainCompetitors = new Dictionary<BusinessTypeCriteria, Task<(List<DenueEstablishment>, string?, bool)>>();
+        foreach (var chain in ChainTerrainRules.BudgetOrder(criteria).Where(c =>
+            (ChainTerrainRules.PriorityKeys.Contains(c.Key) || ChainTerrainRules.IsChain(c)) && c.CompetitorExclusionRadiusMeters is not null))
+        {
+            var lookup = LookupCompetitorsAsync(chain, lat, lng, placesCallBudget, cancellationToken);
+            await Task.WhenAny(lookup);
+            chainCompetitors[chain] = lookup;
+        }
+
+        // Scored in the same order, so what's left goes to their synergies before the other giros.
+        var scored = new Dictionary<BusinessTypeCriteria, BusinessViabilityDto>();
+        foreach (var criterion in ChainTerrainRules.BudgetOrder(criteria))
         {
             var radiusMeters = criterion.PopulationRadiusKm is { } km and > 0
                 ? (int)Math.Round(km * 1000)
@@ -392,10 +408,13 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 inRadius = await LoadPopulationAsync(lat, lng, radiusMeters, cancellationToken);
                 byRadius[radiusMeters] = inRadius;
             }
-            result.Businesses.Add(await ScoreBusinessAsync(
+            scored[criterion] = await ScoreBusinessAsync(
                 criterion, lat, lng, lot, inRadius.Population, Reachable(inRadius.Population, inRadius.Fraction), inRadius.Fraction, trafficCondition?.Level, nearbyTrafficCountStation is not null,
-                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, placesCallBudget, deadEnd, nearestRiver, cancellationToken));
+                nearbyFraccionamientos, poiProximity, oportunidadScores, oportunidadSettings.VialidadWeight, nearestWater, synergyRules, placesCallBudget, chainCompetitors.GetValueOrDefault(criterion), deadEnd, nearestRiver, cancellationToken);
         }
+
+        // Listed in catalog order, whatever order they were scored in.
+        result.Businesses.AddRange(criteria.Select(c => scored[c]));
 
         return result;
     }
@@ -496,6 +515,50 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         }
     }
 
+    // Who competes with this giro inside its own radius: DENUE, then (budget permitting) Places when
+    // DENUE has nothing. A DENUE failure is thrown for ScoreBusinessAsync to report.
+    private async Task<(List<DenueEstablishment> Establishments, string? Source, bool PlacesSkippedByBudget)> LookupCompetitorsAsync(
+        BusinessTypeCriteria criterion, double lat, double lng, PlacesCallBudget placesCallBudget, CancellationToken cancellationToken)
+    {
+        var establishments = await _denueService.ListChainAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters!.Value, cancellationToken);
+
+        // DENUE's census lags real openings — confirmed live, 2026-12-01, a Tiendas 3B
+        // that genuinely exists (and shows on Google Maps) wasn't registered in DENUE at
+        // all yet. Only tried when DENUE found literally nothing: never doubles the call
+        // (and its cost) for the common case where DENUE already answered, and never
+        // risks duplicate/mismatched entries from merging two sources.
+        // Tracks specifically "we wanted to check Places but the per-analysis budget was
+        // already spent" — distinct from "DENUE already found something" (establishments.Count
+        // > 0, never even tries Places) and from a genuine empty Places result. Needed so an
+        // unchecked giro reports "no se pudo evaluar" below instead of a false "sin
+        // competidores", which would silently clear a hard disqualifier (competitorDisqualifiers,
+        // forces Score to 0) for a competitor we simply never looked for.
+        var placesSkippedByBudget = false;
+        string? source = null;
+        if (establishments.Count == 0 && criterion.UsesGooglePlaces)
+        {
+            if (placesCallBudget.TryConsume())
+            {
+                try
+                {
+                    var places = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters!.Value, cancellationToken));
+                    establishments = places;
+                    if (establishments.Count > 0) source = "google_places";
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    _logger.LogWarning(ex, "Google Places competitor fallback failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
+                }
+            }
+            else
+            {
+                placesSkippedByBudget = true;
+            }
+        }
+
+        return (establishments, source, placesSkippedByBudget);
+    }
+
     private async Task<BusinessViabilityDto> ScoreBusinessAsync(
         BusinessTypeCriteria criterion,
         double lat,
@@ -513,6 +576,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         NearbyWaterFeature? nearestWater,
         List<BusinessSynergyRule> synergyRules,
         PlacesCallBudget placesCallBudget,
+        Task<(List<DenueEstablishment>, string?, bool)>? prefetchedCompetitors,
         bool? deadEnd,
         NearbyWaterFeature? nearestRiver,
         CancellationToken cancellationToken)
@@ -1168,40 +1232,9 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             try
             {
-                var establishments = await _denueService.ListChainAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken);
-
-                // DENUE's census lags real openings — confirmed live, 2026-12-01, a Tiendas 3B
-                // that genuinely exists (and shows on Google Maps) wasn't registered in DENUE at
-                // all yet. Only tried when DENUE found literally nothing: never doubles the call
-                // (and its cost) for the common case where DENUE already answered, and never
-                // risks duplicate/mismatched entries from merging two sources.
-                // Tracks specifically "we wanted to check Places but the per-analysis budget was
-                // already spent" — distinct from "DENUE already found something" (establishments.Count
-                // > 0, never even tries Places) and from a genuine empty Places result. Needed so an
-                // unchecked giro reports "no se pudo evaluar" below instead of a false "sin
-                // competidores", which would silently clear a hard disqualifier (competitorDisqualifiers,
-                // forces Score to 0) for a competitor we simply never looked for.
-                var placesSkippedByBudget = false;
-                if (establishments.Count == 0 && criterion.UsesGooglePlaces)
-                {
-                    if (placesCallBudget.TryConsume())
-                    {
-                        try
-                        {
-                            var places = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters.Value, cancellationToken));
-                            establishments = places;
-                            if (establishments.Count > 0) competitorsDataSource = "google_places";
-                        }
-                        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-                        {
-                            _logger.LogWarning(ex, "Google Places competitor fallback failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
-                        }
-                    }
-                    else
-                    {
-                        placesSkippedByBudget = true;
-                    }
-                }
+                var (establishments, source, placesSkippedByBudget) = await (prefetchedCompetitors
+                    ?? LookupCompetitorsAsync(criterion, lat, lng, placesCallBudget, cancellationToken));
+                competitorsDataSource = source;
 
                 // Still shown in informationalChecks (not checks) so it never dilutes the plain
                 // pass/fail ratio below. A real competitor disqualifies the giro outright
@@ -1423,8 +1456,8 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
 // One instance per AnalyzeAsync call, shared by every criterion's ScoreBusinessAsync — see
 // ViabilityAnalysisService.MaxPlacesCallsPerAnalysis for why. Not thread-safe by design: the
-// criteria loop that shares one instance awaits each ScoreBusinessAsync call in sequence, never
-// in parallel.
+// competitor prefetch loop and the scoring loop that share one instance both await each call in
+// sequence, never in parallel.
 public sealed class PlacesCallBudget(int maxCalls)
 {
     private int _remaining = maxCalls;

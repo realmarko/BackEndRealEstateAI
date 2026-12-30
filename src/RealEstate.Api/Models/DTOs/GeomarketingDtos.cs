@@ -5,6 +5,10 @@ namespace RealEstate.Api.Models.DTOs;
 public class BusinessDensityDto
 {
     public int Count { get; set; }
+
+    // The businesses behind Count, for drawing them on the map. Only business-density (DENUE) fills
+    // it; places-count leaves it empty.
+    public List<PoiPlaceDto> Places { get; set; } = new();
 }
 
 public class NearbySchoolDto
