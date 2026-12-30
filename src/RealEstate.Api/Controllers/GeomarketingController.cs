@@ -631,8 +631,9 @@ public class GeomarketingController : ControllerBase
     // reads an internal, indexed table instead of a free, rate-limited external API. Only
     // Puebla/Tlaxcala/Querétaro are imported (see that folder's README) — a viewport over any
     // other state returns an empty list, same as the AGEB layer's own coverage gap.
+    // Our own table only, so it takes the same budget as /agebs, not the one that guards DENUE.
     [HttpGet("roads")]
-    [EnableRateLimiting("geomarketing")]
+    [EnableRateLimiting("population-density")]
     public async Task<ActionResult<List<RoadSegmentDto>>> GetRoads(
         [FromQuery] double swLat,
         [FromQuery] double swLng,
@@ -853,6 +854,7 @@ public class GeomarketingController : ControllerBase
     // ranking pass. Without this filter, a giro mid-run would show as "available" in the picker
     // while every actual read of it still fell back to the live calculation underneath.
     [HttpGet("oportunidad/available-giros")]
+    [EnableRateLimiting("population-density")]
     public async Task<ActionResult<List<string>>> GetAvailableOportunidadGiros(CancellationToken cancellationToken)
     {
         var keys = await _db.OportunidadScores
