@@ -259,6 +259,9 @@ public class GeomarketingController : ControllerBase
             // Text search, like the commercial analysis and the opportunity score, so all three
             // count the same places.
             var count = ChainNameFilter.Apply(searchTerm, await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).Count;
+            // Without Google an empty answer only means "nothing stored", never "no competitors".
+            if (count == 0 && !_placesService.IsEnabled)
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Google Places was not asked." });
             return Ok(new BusinessDensityDto { Count = count });
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
