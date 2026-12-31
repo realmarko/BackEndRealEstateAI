@@ -4111,6 +4111,55 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("traffic_count_stations", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.VerifiedStore", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ChainTerm")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("chain_term");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latitude");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("longitude");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source");
+
+                    b.Property<DateOnly>("VerifiedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("verified_on");
+
+                    b.HasKey("Id")
+                        .HasName("pk_verified_stores");
+
+                    b.HasIndex("Latitude", "Longitude")
+                        .HasDatabaseName("ix_verified_stores_latitude_longitude");
+
+                    b.ToTable("verified_stores", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.WaterBody", b =>
                 {
                     b.Property<long>("OsmId")

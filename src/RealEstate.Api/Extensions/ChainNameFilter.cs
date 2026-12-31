@@ -94,7 +94,8 @@ public static class ChainNameFilter
             return search.Keep is null ? results : results.Where(r => search.Keep(r.Name)).ToList();
         }));
         // A store can answer to more than one of its names.
-        return found.SelectMany(results => results).Distinct().ToList();
+        // A verified store is added to each search on its own, so it can turn out to duplicate another's result.
+        return VerifiedStores.DropDuplicates(found.SelectMany(results => results).Distinct().ToList());
     }
 
     // A query with no filter keeps every result.

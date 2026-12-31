@@ -17,6 +17,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<ListingPriceHistory> ListingPriceHistories => Set<ListingPriceHistory>();
     public DbSet<ListingViabilityMatch> ListingViabilityMatches => Set<ListingViabilityMatch>();
     public DbSet<SavedSearch> SavedSearches => Set<SavedSearch>();
+    public DbSet<VerifiedStore> VerifiedStores => Set<VerifiedStore>();
     public DbSet<AgebPopulation> AgebPopulations => Set<AgebPopulation>();
     public DbSet<RoadNetworkSegment> RoadNetworkSegments => Set<RoadNetworkSegment>();
     public DbSet<WaterFeature> WaterFeatures => Set<WaterFeature>();
@@ -406,6 +407,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
                   .WithMany(u => u.SavedSearches)
                   .HasForeignKey(s => s.UserId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<VerifiedStore>(entity =>
+        {
+            entity.Property(s => s.ChainTerm).HasMaxLength(100);
+            entity.Property(s => s.Name).HasMaxLength(150);
+            entity.Property(s => s.Source).HasMaxLength(200);
+            entity.HasIndex(s => new { s.Latitude, s.Longitude });
         });
 
         builder.Entity<AgebPopulation>(entity =>

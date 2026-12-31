@@ -13,8 +13,19 @@ namespace RealEstate.Api.Services;
 // score (e.g. GreatSchools) — this app has no access to that kind of data.
 public record NearbyPlace(string Name, string? Address, double? Rating, double Lat, double Lng);
 
+// All Google's terms let us keep of a Places result: its ID (no limit) and its coordinates (30 days).
+// Never its name, address or rating.
+public record PlaceRef(string Id, double Lat, double Lng);
+
+// A search Google has already answered and that is still stored; an empty list is a real "none there".
+public record StoredPlaces(List<DenueEstablishment> Places, DateOnly? CheckedOn);
+
 public interface IGooglePlacesService
 {
+    // Never calls Google: null when this search has no stored answer.
+    Task<StoredPlaces?> StoredNearbyAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default) =>
+        Task.FromResult<StoredPlaces?>(null);
+
     // False with the kill switch off or for an anonymous caller: an empty answer then means "not
     // asked", not "nothing there".
     bool IsEnabled => true;
@@ -95,44 +106,81 @@ public class GooglePlacesService : IGooglePlacesService
 
     public bool IsEnabled => _options.PlacesApiEnabled && CallerMayBuy;
 
+    // A result as Google answered it; only Ref() of it is ever stored.
+    private sealed record FoundPlace(string Id, string Name, double Lat, double Lng);
+
+    private static PlaceRef Ref(FoundPlace p) => new(p.Id, p.Lat, p.Lng);
+
+    // Names are never returned from here, even on the call that paid for them: these results reach the
+    // analysis, which is cached and saved in generated reports. Each one is labelled with the query.
     public async Task<List<DenueEstablishment>> SearchNearbyAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
         var roundedLat = Math.Round(lat, CoordinatePrecision);
         var roundedLng = Math.Round(lng, CoordinatePrecision);
-        var cacheKey = $"places:{query.ToLowerInvariant()}:{roundedLat}:{roundedLng}:{radiusMeters}";
+        var cacheKey = TextSearchKey(query, lat, lng, radiusMeters);
         // Raw candidates from the shared cache entry, centered on the rounded point with a padded
         // radius — never pre-filtered to any one caller's exact distance (see CoordinatePrecision's
         // own comment). Every caller, cache hit or miss, re-filters by its own true distance below.
-        var candidates = await CachedOrFetchAsync(cacheKey,
-            () => FetchAsync(query, roundedLat, roundedLng, radiusMeters + GridPaddingMeters, cancellationToken), cancellationToken);
-        return candidates.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters).ToList();
+        var candidates = await CachedOrFetchAsync(cacheKey, async () =>
+        {
+            var found = await FetchAsync(query, roundedLat, roundedLng, radiusMeters + GridPaddingMeters, cancellationToken);
+            // The chain filter reads names, so it has to run before they are dropped.
+            var names = found.Select(p => new DenueEstablishment(p.Name, null, null, p.Lat, p.Lng)).ToList();
+            var kept = ChainNameFilter.Apply(query, names).Select(e => (e.Lat, e.Lng)).ToHashSet();
+            return found.Where(p => kept.Contains((p.Lat, p.Lng))).Select(Ref).ToList();
+        }, cancellationToken);
+        return candidates.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters)
+            .Select(c => new DenueEstablishment(query, null, null, c.Lat, c.Lng))
+            .ToList();
     }
 
+    private static string TextSearchKey(string query, double lat, double lng, int radiusMeters) =>
+        $"places-ref:{query.ToLowerInvariant()}:{Math.Round(lat, CoordinatePrecision)}:{Math.Round(lng, CoordinatePrecision)}:{radiusMeters}";
+
+    public async Task<StoredPlaces?> StoredNearbyAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
+    {
+        var cacheKey = TextSearchKey(query, lat, lng, radiusMeters);
+        var stored = await _cache.TryGetAsync<List<PlaceRef>>(cacheKey, cancellationToken);
+        if (stored is null) return null;
+
+        var expiresAt = await _cache.ExpiresAtAsync(cacheKey, cancellationToken);
+        // Mexico City date, like the rest of the app.
+        DateOnly? checkedOn = expiresAt is { } end ? DateOnly.FromDateTime(end.Subtract(CacheDuration).AddHours(-6)) : null;
+        var places = stored.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters)
+            .Select(c => new DenueEstablishment(query, null, null, c.Lat, c.Lng))
+            .ToList();
+        return new StoredPlaces(places, checkedOn);
+    }
+
+    // Not stored at all: the name, address and rating are the whole point, and none may be kept.
     public async Task<List<NearbyPlace>> SearchNearbyWithDetailsAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
-        var roundedLat = Math.Round(lat, CoordinatePrecision);
-        var roundedLng = Math.Round(lng, CoordinatePrecision);
-        // Own cache namespace ("places-details:") — same coordinates/query/radius as SearchNearbyAsync
-        // would collide on the same key despite the two returning different shapes/fields.
-        var cacheKey = $"places-details:{query.ToLowerInvariant()}:{roundedLat}:{roundedLng}:{radiusMeters}";
-        var candidates = await CachedOrFetchAsync(cacheKey,
-            () => FetchWithDetailsAsync(query, roundedLat, roundedLng, radiusMeters + GridPaddingMeters, cancellationToken), cancellationToken);
-        return candidates.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters).ToList();
+        if (!IsEnabled) return new List<NearbyPlace>();
+        var results = await FetchWithDetailsAsync(query, lat, lng, radiusMeters, cancellationToken);
+        return results.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters).ToList();
     }
 
+    // Only used to draw a map layer, so whoever pays for the lookup sees the names; a later visitor
+    // served from the stored IDs and coordinates sees the pins without them.
     public async Task<List<DenueEstablishment>> SearchNearbyByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken = default)
     {
         var roundedLat = Math.Round(lat, CoordinatePrecision);
         var roundedLng = Math.Round(lng, CoordinatePrecision);
-        // Own namespace ("places-type:") — a type-only lookup and a text query can legitimately
+        // Own namespace — a type-only lookup and a text query can legitimately
         // share the same coordinates/radius while meaning something different.
-        var cacheKey = $"places-type:{placeType}:{roundedLat}:{roundedLng}:{radiusMeters}";
-        var candidates = await CachedOrFetchAsync(cacheKey,
-            () => FetchByTypeAsync(placeType, roundedLat, roundedLng, radiusMeters + GridPaddingMeters, cancellationToken), cancellationToken);
-        return candidates.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters).ToList();
+        var cacheKey = $"places-type-ref:{placeType}:{roundedLat}:{roundedLng}:{radiusMeters}";
+        List<FoundPlace>? live = null;
+        var candidates = await CachedOrFetchAsync(cacheKey, async () =>
+        {
+            live = await FetchByTypeAsync(placeType, roundedLat, roundedLng, radiusMeters + GridPaddingMeters, cancellationToken);
+            return live.Select(Ref).ToList();
+        }, cancellationToken);
+        var shown = live?.Select(p => new DenueEstablishment(p.Name, null, null, p.Lat, p.Lng))
+            ?? candidates.Select(c => new DenueEstablishment(string.Empty, null, null, c.Lat, c.Lng));
+        return shown.Where(c => GeoFactory.DistanceMeters(lat, lng, c.Lat, c.Lng) <= radiusMeters).ToList();
     }
 
-    // The kill switch stops new (billed) calls, not the use of results already paid for and still
+    // The kill switch stops new (billed) calls, not the use of what is already stored and still
     // fresh. With it off, a miss is an empty answer that is NOT stored, so turning it back on asks
     // Google instead of serving that emptiness for 30 days.
     private async Task<List<T>> CachedOrFetchAsync<T>(string cacheKey, Func<Task<List<T>>> fetch, CancellationToken cancellationToken) =>
@@ -143,7 +191,7 @@ public class GooglePlacesService : IGooglePlacesService
     // lat/lng/radiusMeters here are already the CACHE-GRID values (rounded center, radius padded
     // by GridPaddingMeters) that SearchNearbyAsync builds — never a real caller's exact point —
     // since this result is shared via cache across every caller in that grid cell.
-    private async Task<List<DenueEstablishment>> FetchAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    private async Task<List<FoundPlace>> FetchAsync(string query, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
     {
         var body = new
         {
@@ -165,7 +213,7 @@ public class GooglePlacesService : IGooglePlacesService
         request.Headers.Add("X-Goog-Api-Key", _options.PlacesApiKey);
         // Minimal field mask (Places API (New)'s cheapest "Text Search Essentials" tier) — this
         // fallback only ever needs a name and a point to plot, not ratings/hours/photos/etc.
-        request.Headers.Add("X-Goog-FieldMask", "places.displayName,places.location");
+        request.Headers.Add("X-Goog-FieldMask", "places.id,places.displayName,places.location");
 
         using var response = await _http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -177,10 +225,10 @@ public class GooglePlacesService : IGooglePlacesService
         // empty array) — a genuine "nothing found" result, not a failure.
         if (!document.RootElement.TryGetProperty("places", out var places))
         {
-            return new List<DenueEstablishment>();
+            return new List<FoundPlace>();
         }
 
-        var results = new List<DenueEstablishment>(places.GetArrayLength());
+        var results = new List<FoundPlace>(places.GetArrayLength());
         foreach (var place in places.EnumerateArray())
         {
             if (!place.TryGetProperty("displayName", out var displayNameEl) || !displayNameEl.TryGetProperty("text", out var textEl))
@@ -202,10 +250,13 @@ public class GooglePlacesService : IGooglePlacesService
             // after this cached list comes back.
             if (GeoFactory.DistanceMeters(lat, lng, placeLat, placeLng) > radiusMeters) continue;
 
-            results.Add(new DenueEstablishment(name, null, null, placeLat, placeLng));
+            results.Add(new FoundPlace(PlaceId(place), name, placeLat, placeLng));
         }
         return DeduplicateByLocation(results, r => r.Lat, r => r.Lng, r => r.Name);
     }
+
+    private static string PlaceId(JsonElement place) =>
+        place.TryGetProperty("id", out var id) ? id.GetString() ?? string.Empty : string.Empty;
 
     // A Text Search for a brand/keyword (e.g. "OXXO") also matches an unrelated service hosted
     // inside that same store and named after it (an in-store Amazon/DHL/Western Union counter,
@@ -295,7 +346,7 @@ public class GooglePlacesService : IGooglePlacesService
     // cache-grid values. locationRestriction is a hard filter on Google's side, but only against
     // that padded circle; SearchNearbyByTypeAsync still re-cuts by each real caller's own
     // exact radius after reading this cached (possibly shared) result.
-    private async Task<List<DenueEstablishment>> FetchByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    private async Task<List<FoundPlace>> FetchByTypeAsync(string placeType, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
     {
         var body = new
         {
@@ -315,7 +366,7 @@ public class GooglePlacesService : IGooglePlacesService
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json")
         };
         request.Headers.Add("X-Goog-Api-Key", _options.PlacesApiKey);
-        request.Headers.Add("X-Goog-FieldMask", "places.displayName,places.location");
+        request.Headers.Add("X-Goog-FieldMask", "places.id,places.displayName,places.location");
 
         using var response = await _http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -325,10 +376,10 @@ public class GooglePlacesService : IGooglePlacesService
 
         if (!document.RootElement.TryGetProperty("places", out var places))
         {
-            return new List<DenueEstablishment>();
+            return new List<FoundPlace>();
         }
 
-        var results = new List<DenueEstablishment>(places.GetArrayLength());
+        var results = new List<FoundPlace>(places.GetArrayLength());
         foreach (var place in places.EnumerateArray())
         {
             if (!place.TryGetProperty("displayName", out var displayNameEl) || !displayNameEl.TryGetProperty("text", out var textEl))
@@ -344,7 +395,7 @@ public class GooglePlacesService : IGooglePlacesService
             // locationRestriction (unlike searchText's locationBias) is a hard filter already
             // enforced server-side by Google against the padded grid-cell circle — no extra
             // prefilter needed here; SearchNearbyByTypeAsync does the real per-caller cut.
-            results.Add(new DenueEstablishment(name, null, null, latEl.GetDouble(), lngEl.GetDouble()));
+            results.Add(new FoundPlace(PlaceId(place), name, latEl.GetDouble(), lngEl.GetDouble()));
         }
         return DeduplicateByLocation(results, r => r.Lat, r => r.Lng, r => r.Name);
     }

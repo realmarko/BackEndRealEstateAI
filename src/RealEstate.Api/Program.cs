@@ -99,13 +99,18 @@ builder.Services.AddHttpClient<IFacebookTokenValidator, FacebookTokenValidator>(
 // every app restart/deploy, so a cache meant to last 24h often lasted minutes in practice.
 builder.Services.AddScoped<IPersistentCacheService, PersistentCacheService>();
 
+builder.Services.AddHostedService<LegacyPlacesCacheCleanup>();
+
 // ---- INEGI DENUE (business-density lookups for the map's opportunity-analysis tools) ----
 builder.Services.Configure<DenueOptions>(builder.Configuration.GetSection("Inegi:Denue"));
 // 5s, not the default 100s or the 10s first tried: the map fires this on every click with no
 // debounce, and DENUE is best-effort (Places is the guaranteed fallback), so a slow/unreachable
 // DENUE should not make every click feel stuck for long.
-builder.Services.AddHttpClient<IDenueService, DenueService>(client => client.Timeout = TimeSpan.FromSeconds(5))
+builder.Services.AddHttpClient<DenueService>(client => client.Timeout = TimeSpan.FromSeconds(5))
     .AddExternalApiResilience();
+builder.Services.AddScoped<IDenueService>(services => new VerifiedStoreDenueService(
+    services.GetRequiredService<DenueService>(),
+    services.GetRequiredService<IDbContextFactory<ApplicationDbContext>>()));
 builder.Services.AddScoped<IPopulationDensityService, PopulationDensityService>();
 builder.Services.AddScoped<IEvaluacionCadenasService, EvaluacionCadenasService>();
 builder.Services.AddScoped<IPoiProximityService, PoiProximityService>();

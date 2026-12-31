@@ -163,10 +163,15 @@ public class GeomarketingController : ControllerBase
     // (unlike business-density's AllowedSearchTerms safelist above) — a paid API proxy should never
     // accept an arbitrary search term from the client at all.
     [RejectExpiredToken]
+    // Every call is billed now that nothing is stored.
+    [EnableRateLimiting("geomarketing")]
     [HttpGet("nearby-schools")]
     public async Task<ActionResult<List<NearbySchoolDto>>> NearbySchools([FromQuery] double lat, [FromQuery] double lng, CancellationToken cancellationToken)
     {
         const int radiusMeters = 2000;
+        // An empty list would read as "there are no schools".
+        if (!_placesService.IsEnabled)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Google Places was not asked." });
         var places = await _placesService.SearchNearbyWithDetailsAsync("school", lat, lng, radiusMeters, cancellationToken);
 
         var schools = places
@@ -1274,12 +1279,12 @@ public class GeomarketingController : ControllerBase
     {
         if (!confirm)
         {
-            // One Places call at most per AGEB and giro, and only for giros that can reach Google.
+            // The recompute never asks Google; the estimate only says how much work it is.
             var agebs = await _db.AgebPopulations.CountAsync(cancellationToken);
             var paidGiros = await _db.BusinessTypeCriteria.CountAsync(
                 g => (giro == null || g.Key == giro) && g.UsesGooglePlaces && g.CompetitorExclusionRadiusMeters != null,
                 cancellationToken);
-            return Conflict(RecomputeEstimate.For(agebs * paidGiros, 1, googleMaps.Value.PlacesApiEnabled, "combinaciones de zona y giro"));
+            return Conflict(RecomputeEstimate.For(agebs * paidGiros, 0, googleMaps.Value.PlacesApiEnabled, "combinaciones de zona y giro"));
         }
 
         _ = Task.Run(async () =>

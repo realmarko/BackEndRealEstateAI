@@ -57,6 +57,10 @@ public class AuthorizationContractTests
 
     [Theory]
     [InlineData("Properties.CreateProperty")]
+    [InlineData("VerifiedStores.List")]
+    [InlineData("VerifiedStores.Chains")]
+    [InlineData("VerifiedStores.Create")]
+    [InlineData("VerifiedStores.Delete")]
     [InlineData("Errors.List")]
     [InlineData("Leads.List")]
     [InlineData("EbFeatureFlags.GetAll")]

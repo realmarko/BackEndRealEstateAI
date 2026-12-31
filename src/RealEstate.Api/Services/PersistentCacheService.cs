@@ -18,6 +18,9 @@ public interface IPersistentCacheService
     // Read-only: the stored value if it hasn't expired, otherwise null. Never calls anything or
     // writes, for a caller that may use what's already paid for but not buy more.
     Task<T?> TryGetAsync<T>(string key, CancellationToken cancellationToken = default) where T : class;
+
+    // When the stored value expires, or null if there is none.
+    Task<DateTime?> ExpiresAtAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
 }
 
 public class PersistentCacheService : IPersistentCacheService
@@ -61,6 +64,15 @@ public class PersistentCacheService : IPersistentCacheService
 
     public async Task<T?> TryGetAsync<T>(string key, CancellationToken cancellationToken = default) where T : class =>
         (await ReadAsync<T>(key, cancellationToken)).Value;
+
+    public async Task<DateTime?> ExpiresAtAsync(string key, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await db.ExternalApiCacheEntries.AsNoTracking()
+            .Where(e => e.Key == key && e.ExpiresAt > DateTime.UtcNow)
+            .Select(e => (DateTime?)e.ExpiresAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 
     private async Task<(bool Found, T? Value)> ReadAsync<T>(string key, CancellationToken cancellationToken)
     {

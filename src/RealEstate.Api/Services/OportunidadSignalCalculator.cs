@@ -51,7 +51,6 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
 
     private readonly IDbContextFactory<ApplicationDbContext> _dbContextFactory;
     private readonly IDenueService _denueService;
-    private readonly IGooglePlacesService _placesService;
     private readonly IRoadNetworkService _roadNetworkService;
     private readonly IOportunidadSettingsProvider _settingsProvider;
     private readonly ILogger<OportunidadSignalCalculator> _logger;
@@ -59,14 +58,12 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
     public OportunidadSignalCalculator(
         IDbContextFactory<ApplicationDbContext> dbContextFactory,
         IDenueService denueService,
-        IGooglePlacesService placesService,
         IRoadNetworkService roadNetworkService,
         IOportunidadSettingsProvider settingsProvider,
         ILogger<OportunidadSignalCalculator> logger)
     {
         _dbContextFactory = dbContextFactory;
         _denueService = denueService;
-        _placesService = placesService;
         _roadNetworkService = roadNetworkService;
         _settingsProvider = settingsProvider;
         _logger = logger;
@@ -163,25 +160,8 @@ public class OportunidadSignalCalculator : IOportunidadSignalCalculator
             return (null, null);
         }
 
-        // DENUE's census lags real openings — confirmed live, 2026-12-07, a Tiendas 3B that
-        // genuinely exists (and shows on Google Maps) wasn't registered in DENUE at all for this
-        // AGEB. Same fallback ViabilityAnalysisService.ScoreBusinessAsync's own "Competencia
-        // directa" check already uses, same reasoning: only tried when DENUE found literally
-        // nothing, so this never doubles the call (and its cost) for the common case where DENUE
-        // already answered, and never risks duplicate/mismatched entries from merging two sources.
-        if (establishments.Count == 0 && giro.UsesGooglePlaces)
-        {
-            try
-            {
-                var placesResults = ChainNameFilter.Apply(giro.DenueSearchTerm, await _placesService.SearchNearbyAsync(giro.DenueSearchTerm, lat, lng, radiusMeters, cancellationToken));
-                if (placesResults.Count > 0) return (placesResults, "google_places");
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-            {
-                _logger.LogWarning(ex, "Oportunidad: Google Places oferta fallback failed for AGEB {Cvegeo}, giro {Giro}", cvegeo, giro.Key);
-            }
-        }
-
+        // No Google fallback here: this runs per census zone, for the region-wide recompute and the map
+        // layer, and nothing may spend Places calls in bulk. Stores DENUE misses come in as verified ones.
         return (establishments, null);
     }
 

@@ -89,17 +89,22 @@ public class ListingViabilityReportsController : ControllerBase
         if (giro is not null && !await _db.BusinessTypeCriteria.AnyAsync(c => c.Key == giro, cancellationToken))
             return BadRequest(new { message = "giro is not a supported business category." });
 
-        // The page's analysis asks Google within its budget; picking a giro it didn't reach asks about
-        // that one only.
+        // The page's analysis never asks Google; picking a giro to verify asks about that one only.
         var cacheKey = giro is not null ? ViabilityPreviewCache.GiroKey(id, listing.UpdatedAt, giro)
             : signedIn ? ViabilityPreviewCache.Key(id)
             : ViabilityPreviewCache.AnonymousKey(id, listing.UpdatedAt);
-        var places = giro is null ? PlacesScope.All : PlacesScope.Only(giro);
+        var places = giro is null ? PlacesScope.None : PlacesScope.Only(giro);
         var analysis = await _cache.GetOrCreateAsync(cacheKey, async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = ViabilityPreviewCache.Duration;
             var lot = ViabilityMatchRecomputer.BuildLotContext(listing) with { Places = places };
             var result = await _viabilityAnalysis.AnalyzeAsync(listing.Latitude, listing.Longitude, lot, cancellationToken);
+            // What was just verified must show on the page's own analysis too, not only in this answer.
+            if (giro is not null)
+            {
+                _cache.Remove(ViabilityPreviewCache.Key(id));
+                _cache.Remove(ViabilityPreviewCache.AnonymousKey(id, listing.UpdatedAt));
+            }
             return signedIn ? result : ViabilityTeaser.Trim(result);
         });
 
@@ -252,7 +257,7 @@ public class ListingViabilityReportsController : ControllerBase
 
         // Before anything with side effects, the stale-row purge below included.
         if (!confirm)
-            return Conflict(RecomputeEstimate.For(listingIds.Count, ViabilityAnalysisService.MaxPlacesCallsPerAnalysis,
+            return Conflict(RecomputeEstimate.For(listingIds.Count, 0,
                 googleMaps.Value.PlacesApiEnabled, "propiedades"));
 
         // The query above only ever recomputes eligible listings — a listing that just became

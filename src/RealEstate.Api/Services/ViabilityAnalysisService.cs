@@ -50,16 +50,16 @@ public record ViabilityLotContext(
     bool? IsDeadEndStreet = null)
 {
     // Which giros this analysis may ask Google about; see PlacesScope.
-    public PlacesScope Places { get; init; } = PlacesScope.All;
+    public PlacesScope Places { get; init; } = PlacesScope.None;
 }
 
-// An analysis asks about all giros within the per-analysis budget; a visitor picking one the budget
-// didn't reach asks about that one only.
-public sealed record PlacesScope(bool Everything, string? GiroKey)
+// Google is only asked when someone picks a giro to verify, and then about that one only: no page
+// load, report or background recompute spends Places calls on its own.
+public sealed record PlacesScope(string? GiroKey)
 {
-    public static readonly PlacesScope All = new(true, null);
-    public static PlacesScope Only(string giroKey) => new(false, giroKey);
-    public bool Includes(string giroKey) => Everything || GiroKey == giroKey;
+    public static readonly PlacesScope None = new((string?)null);
+    public static PlacesScope Only(string giroKey) => new(giroKey);
+    public bool Includes(string giroKey) => GiroKey == giroKey;
 }
 
 
@@ -401,7 +401,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // A competitor rules a giro out, a synergy only nudges its score, so the priority giros' and
         // chains' competitors are looked up before anything else can spend the Places budget. One at a
         // time: the budget isn't thread-safe. A failed lookup stays in its task until that giro is scored.
-        var chainCompetitors = new Dictionary<BusinessTypeCriteria, Task<(List<DenueEstablishment>, string?, string?)>>();
+        var chainCompetitors = new Dictionary<BusinessTypeCriteria, Task<(List<DenueEstablishment>, string?, string?, DateOnly?)>>();
         foreach (var chain in ChainTerrainRules.BudgetOrder(criteria).Where(c =>
             (ChainTerrainRules.PriorityKeys.Contains(c.Key) || ChainTerrainRules.IsChain(c)) && c.CompetitorExclusionRadiusMeters is not null))
         {
@@ -531,7 +531,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
 
     // Who competes with this giro inside its own radius: DENUE, then (budget permitting) Places when
     // DENUE has nothing. A DENUE failure is thrown for ScoreBusinessAsync to report.
-    private async Task<(List<DenueEstablishment> Establishments, string? Source, string? NotEvaluated)> LookupCompetitorsAsync(
+    private async Task<(List<DenueEstablishment> Establishments, string? Source, string? NotEvaluated, DateOnly? CheckedOn)> LookupCompetitorsAsync(
         BusinessTypeCriteria criterion, double lat, double lng, PlacesScope scope, PlacesCallBudget placesCallBudget, CancellationToken cancellationToken)
     {
         var establishments = await _denueService.ListChainAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters!.Value, cancellationToken);
@@ -549,34 +549,45 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         // forces Score to 0) for a competitor we simply never looked for.
         string? notEvaluated = null;
         string? source = null;
+        DateOnly? checkedOn = null;
         if (establishments.Count == 0 && criterion.UsesGooglePlaces)
         {
-            if (!scope.Includes(criterion.Key))
+            var radius = criterion.CompetitorExclusionRadiusMeters!.Value;
+            try
             {
-                notEvaluated = "Sin verificar: DENUE no registra competidores y no se ha consultado en Google.";
-            }
-            else if (placesCallBudget.TryConsume())
-            {
-                try
+                // What Google already answered is used by everyone, a "none" included, without asking again.
+                var stored = await _placesService.StoredNearbyAsync(criterion.DenueSearchTerm, lat, lng, radius, cancellationToken);
+                if (stored is not null)
                 {
-                    var places = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters!.Value, cancellationToken));
-                    establishments = places;
-                    if (establishments.Count > 0) source = "google_places";
-                    else if (!_placesService.IsEnabled) notEvaluated = "Sin verificar: no se consultó en Google.";
+                    (establishments, source, checkedOn) = (stored.Places, "google_places", stored.CheckedOn);
                 }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+                else if (!scope.Includes(criterion.Key))
                 {
-                    _logger.LogWarning(ex, "Google Places competitor fallback failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
-                    notEvaluated = "No se pudo evaluar: no se pudo completar la consulta externa.";
+                    notEvaluated = "Sin verificar: DENUE no registra competidores y no se ha consultado en Google.";
+                }
+                else if (placesCallBudget.TryConsume())
+                {
+                    establishments = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, radius, cancellationToken));
+                    if (establishments.Count == 0 && !_placesService.IsEnabled) notEvaluated = "Sin verificar: no se consultó en Google.";
+                    else
+                    {
+                        source = "google_places";
+                        checkedOn = (await _placesService.StoredNearbyAsync(criterion.DenueSearchTerm, lat, lng, radius, cancellationToken))?.CheckedOn;
+                    }
+                }
+                else
+                {
+                    notEvaluated = "No se pudo evaluar: se alcanzó el límite de consultas externas para este análisis.";
                 }
             }
-            else
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
             {
-                notEvaluated = "No se pudo evaluar: se alcanzó el límite de consultas externas para este análisis.";
+                _logger.LogWarning(ex, "Google Places competitor fallback failed for {Key} at {Lat},{Lng}", criterion.Key, lat, lng);
+                notEvaluated = "No se pudo evaluar: no se pudo completar la consulta externa.";
             }
         }
 
-        return (establishments, source, notEvaluated);
+        return (establishments, source, notEvaluated, checkedOn);
     }
 
     private async Task<BusinessViabilityDto> ScoreBusinessAsync(
@@ -596,7 +607,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         NearbyWaterFeature? nearestWater,
         List<BusinessSynergyRule> synergyRules,
         PlacesCallBudget placesCallBudget,
-        Task<(List<DenueEstablishment>, string?, string?)>? prefetchedCompetitors,
+        Task<(List<DenueEstablishment>, string?, string?, DateOnly?)>? prefetchedCompetitors,
         bool? deadEnd,
         NearbyWaterFeature? nearestRiver,
         CancellationToken cancellationToken)
@@ -1253,7 +1264,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         {
             try
             {
-                var (establishments, source, notEvaluated) = await (prefetchedCompetitors
+                var (establishments, source, notEvaluated, checkedOn) = await (prefetchedCompetitors
                     ?? LookupCompetitorsAsync(criterion, lat, lng, lot.Places, placesCallBudget, cancellationToken));
                 competitorsDataSource = source;
                 competitionUnverified = notEvaluated is not null;
@@ -1273,6 +1284,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                     Detail = notEvaluated ?? (passed
                             ? $"Sin competidores de este giro registrados dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m."
                             : $"{establishments.Count} competidor(es) de este giro dentro de {criterion.CompetitorExclusionRadiusMeters.Value:N0} m.")
+                        + (checkedOn is { } day ? $" Verificado en Google el {day.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}." : "")
                 });
                 if (!passed && notEvaluated is null)
                 {
