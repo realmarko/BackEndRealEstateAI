@@ -44,7 +44,7 @@ public class PaidCallsController : ControllerBase
             "week" => Monday(today).AddDays(-7 * 11),
             _ => new DateOnly(today.Year, today.Month, 1).AddMonths(-11)
         };
-        var since = DateTime.SpecifyKind(first.ToDateTime(TimeOnly.MinValue) - MexicoOffset, DateTimeKind.Utc);
+        var since = Utc(first);
 
         var rows = await (
             from call in _db.PaidApiCalls.AsNoTracking()
@@ -66,6 +66,23 @@ public class PaidCallsController : ControllerBase
             };
         }
 
+        // Read apart from the rows above: the grouping's window need not hold the whole current month.
+        var weekStart = Monday(today);
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        var earliest = Utc(weekStart < monthStart ? weekStart : monthStart);
+        var recent = await _db.PaidApiCalls.AsNoTracking()
+            .Where(c => c.CreatedAt >= earliest)
+            .Select(c => new { c.CreatedAt, c.StatusCode })
+            .ToListAsync(cancellationToken);
+        var totals = new[] { ("today", today), ("week", weekStart), ("month", monthStart) }.Select(range =>
+        {
+            var from = Utc(range.Item2);
+            var mine = recent.Where(c => c.CreatedAt >= from).ToList();
+            var accepted = mine.Count(c => c.StatusCode is >= 200 and < 300);
+            var rejected = mine.Count(c => c.StatusCode == StatusCodes.Status429TooManyRequests);
+            return new PaidTotalDto { Range = range.Item1, Accepted = accepted, Rejected = rejected, Failed = mine.Count - accepted - rejected };
+        }).ToList();
+
         // The quota day is Pacific, whatever the grouping shows.
         var pacificMidnight = TimeZoneInfo.ConvertTimeFromUtc(now, Pacific).Date;
         var quotaStart = TimeZoneInfo.ConvertTimeToUtc(pacificMidnight, Pacific);
@@ -77,6 +94,7 @@ public class PaidCallsController : ControllerBase
         return Ok(new PaidCallsDto
         {
             DailyLimit = _options.PlacesDailyLimit,
+            Totals = totals,
             // Google counts each method against its own quota; schools and nearby share one.
             Quotas = new[] { "text", "nearby" }.Select(method =>
             {
@@ -108,6 +126,9 @@ public class PaidCallsController : ControllerBase
                 .ToList()
         });
     }
+
+    // Where a Mexico City day starts.
+    private static DateTime Utc(DateOnly date) => DateTime.SpecifyKind(date.ToDateTime(TimeOnly.MinValue) - MexicoOffset, DateTimeKind.Utc);
 
     private static DateOnly Monday(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
 }
