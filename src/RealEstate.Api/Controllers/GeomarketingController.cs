@@ -267,7 +267,7 @@ public class GeomarketingController : ControllerBase
             var google = ChainNameFilter.Apply(searchTerm, await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken));
             // Without Google an empty answer only means "nothing stored", never "no competitors".
             if (google.Count == 0 && !_placesService.IsEnabled)
-                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Google Places was not asked." });
+                return Ok(new BusinessDensityDto { NotAsked = true });
 
             var all = VerifiedStores.DropDuplicates(google.Concat(await VerifiedNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).ToList());
             return Ok(new BusinessDensityDto

@@ -9,6 +9,9 @@ public class BusinessDensityDto
     // How many of Count were added by hand (tiendas verificadas); only business-density sets it.
     public int VerifiedCount { get; set; }
 
+    // places-count only: Google was not asked and nothing is stored, so Count says nothing.
+    public bool NotAsked { get; set; }
+
     // The businesses behind Count, for drawing them on the map.
     public List<PoiPlaceDto> Places { get; set; } = new();
 }
