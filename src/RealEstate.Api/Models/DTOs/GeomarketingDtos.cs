@@ -6,8 +6,10 @@ public class BusinessDensityDto
 {
     public int Count { get; set; }
 
-    // The businesses behind Count, for drawing them on the map. Only business-density (DENUE) fills
-    // it; places-count leaves it empty.
+    // How many of Count were added by hand (tiendas verificadas); only business-density sets it.
+    public int VerifiedCount { get; set; }
+
+    // The businesses behind Count, for drawing them on the map.
     public List<PoiPlaceDto> Places { get; set; } = new();
 }
 

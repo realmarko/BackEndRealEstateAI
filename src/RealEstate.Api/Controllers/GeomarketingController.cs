@@ -218,6 +218,7 @@ public class GeomarketingController : ControllerBase
             return Ok(new BusinessDensityDto
             {
                 Count = found.Count,
+                VerifiedCount = found.Count(VerifiedStores.IsVerified),
                 Places = found.Select(e => new PoiPlaceDto { Name = e.Name, Lat = e.Lat, Lng = e.Lng }).ToList()
             });
         }
@@ -263,16 +264,38 @@ public class GeomarketingController : ControllerBase
         {
             // Text search, like the commercial analysis and the opportunity score, so all three
             // count the same places.
-            var count = ChainNameFilter.Apply(searchTerm, await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).Count;
+            var google = ChainNameFilter.Apply(searchTerm, await _placesService.SearchNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken));
             // Without Google an empty answer only means "nothing stored", never "no competitors".
-            if (count == 0 && !_placesService.IsEnabled)
+            if (google.Count == 0 && !_placesService.IsEnabled)
                 return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Google Places was not asked." });
-            return Ok(new BusinessDensityDto { Count = count });
+
+            var all = VerifiedStores.DropDuplicates(google.Concat(await VerifiedNearbyAsync(searchTerm, lat, lng, radiusMeters, cancellationToken)).ToList());
+            return Ok(new BusinessDensityDto
+            {
+                Count = all.Count,
+                Places = all.Select(e => new PoiPlaceDto { Name = e.Name, Lat = e.Lat, Lng = e.Lng }).ToList()
+            });
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
             _logger.LogError(ex, "Places count lookup failed for {SearchTerm} at {Lat},{Lng}", searchTerm, lat, lng);
             return StatusCode(StatusCodes.Status502BadGateway, new { message = "Could not reach Google Places right now." });
+        }
+    }
+
+    // The hand-verified stores count alongside Google's. They come merged with DENUE's own, which
+    // this caller has already asked for; if DENUE is down, Google's answer still goes out.
+    private async Task<List<DenueEstablishment>> VerifiedNearbyAsync(string searchTerm, double lat, double lng, int radiusMeters, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var found = await _denueService.ListChainAsync(searchTerm, lat, lng, radiusMeters, cancellationToken);
+            return found.Where(VerifiedStores.IsVerified).ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            _logger.LogWarning(ex, "Verified stores lookup failed for {SearchTerm} at {Lat},{Lng}", searchTerm, lat, lng);
+            return [];
         }
     }
 

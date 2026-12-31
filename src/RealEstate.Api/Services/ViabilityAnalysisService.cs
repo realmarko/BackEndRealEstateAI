@@ -536,11 +536,17 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
     {
         var establishments = await _denueService.ListChainAsync(criterion.DenueSearchTerm, lat, lng, criterion.CompetitorExclusionRadiusMeters!.Value, cancellationToken);
 
+        // Stores verified by hand add to the count, but never stand in for asking Google: only what
+        // DENUE itself registers does that.
+        var verified = establishments.Where(VerifiedStores.IsVerified).ToList();
+        List<DenueEstablishment> WithVerified(List<DenueEstablishment> google) =>
+            verified.Count == 0 ? google : VerifiedStores.DropDuplicates(google.Concat(verified).ToList());
+
         // DENUE's census lags real openings — confirmed live, 2026-12-01, a Tiendas 3B
         // that genuinely exists (and shows on Google Maps) wasn't registered in DENUE at
         // all yet. Only tried when DENUE found literally nothing: never doubles the call
         // (and its cost) for the common case where DENUE already answered, and never
-        // risks duplicate/mismatched entries from merging two sources.
+        // merges DENUE's own entries with Google's (verified stores are merged below, by distance).
         // notEvaluated says why a Places check we wanted never got an answer (budget already spent, or
         // the call failed) — distinct from "DENUE already found something" (establishments.Count
         // > 0, never even tries Places) and from a genuine empty Places result. Needed so an
@@ -550,7 +556,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
         string? notEvaluated = null;
         string? source = null;
         DateOnly? checkedOn = null;
-        if (establishments.Count == 0 && criterion.UsesGooglePlaces)
+        if (establishments.Count == verified.Count && criterion.UsesGooglePlaces)
         {
             var radius = criterion.CompetitorExclusionRadiusMeters!.Value;
             try
@@ -559,7 +565,7 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 var stored = await _placesService.StoredNearbyAsync(criterion.DenueSearchTerm, lat, lng, radius, cancellationToken);
                 if (stored is not null)
                 {
-                    (establishments, source, checkedOn) = (stored.Places, "google_places", stored.CheckedOn);
+                    (establishments, source, checkedOn) = (WithVerified(stored.Places), "google_places", stored.CheckedOn);
                 }
                 else if (!scope.Includes(criterion.Key))
                 {
@@ -567,10 +573,11 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 }
                 else if (placesCallBudget.TryConsume())
                 {
-                    establishments = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, radius, cancellationToken));
-                    if (establishments.Count == 0 && !_placesService.IsEnabled) notEvaluated = "Sin verificar: no se consultó en Google.";
+                    var google = ChainNameFilter.Apply(criterion.DenueSearchTerm, await _placesService.SearchNearbyAsync(criterion.DenueSearchTerm, lat, lng, radius, cancellationToken));
+                    if (google.Count == 0 && !_placesService.IsEnabled) notEvaluated = "Sin verificar: no se consultó en Google.";
                     else
                     {
+                        establishments = WithVerified(google);
                         source = "google_places";
                         checkedOn = (await _placesService.StoredNearbyAsync(criterion.DenueSearchTerm, lat, lng, radius, cancellationToken))?.CheckedOn;
                     }
@@ -586,6 +593,9 @@ public class ViabilityAnalysisService : IViabilityAnalysisService
                 notEvaluated = "No se pudo evaluar: no se pudo completar la consulta externa.";
             }
         }
+
+        // A verified store is a known competitor, so the giro is evaluated with or without Google.
+        if (verified.Count > 0) notEvaluated = null;
 
         return (establishments, source, notEvaluated, checkedOn);
     }

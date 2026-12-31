@@ -65,7 +65,9 @@ public static class VerifiedStores
         Is3B(store.ChainTerm) ? "TIENDAS TRES B" : store.ChainTerm.ToUpperInvariant(),
         Marker, null, store.Latitude, store.Longitude);
 
-    // A verified store is left out when DENUE already has one right there.
+    public static bool IsVerified(DenueEstablishment establishment) => establishment.Street == Marker;
+
+    // A verified store is left out when the other source already has one right there.
     public static List<DenueEstablishment> DropDuplicates(List<DenueEstablishment> found)
     {
         var registered = found.Where(e => e.Street != Marker).ToList();
