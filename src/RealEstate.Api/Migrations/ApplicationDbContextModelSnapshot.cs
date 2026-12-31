@@ -3411,6 +3411,48 @@ namespace RealEstate.Api.Migrations
                     b.ToTable("page_views", (string)null);
                 });
 
+            modelBuilder.Entity("RealEstate.Api.Models.Entities.PaidApiCall", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Page")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("page");
+
+                    b.Property<string>("Service")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("service");
+
+                    b.Property<int>("StatusCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("status_code");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_paid_api_calls");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_paid_api_calls_created_at");
+
+                    b.ToTable("paid_api_calls", (string)null);
+                });
+
             modelBuilder.Entity("RealEstate.Api.Models.Entities.PipelineStage", b =>
                 {
                     b.Property<int>("Id")

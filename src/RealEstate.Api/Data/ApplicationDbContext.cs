@@ -17,6 +17,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<ListingPriceHistory> ListingPriceHistories => Set<ListingPriceHistory>();
     public DbSet<ListingViabilityMatch> ListingViabilityMatches => Set<ListingViabilityMatch>();
     public DbSet<SavedSearch> SavedSearches => Set<SavedSearch>();
+    public DbSet<PaidApiCall> PaidApiCalls => Set<PaidApiCall>();
     public DbSet<VerifiedStore> VerifiedStores => Set<VerifiedStore>();
     public DbSet<AgebPopulation> AgebPopulations => Set<AgebPopulation>();
     public DbSet<RoadNetworkSegment> RoadNetworkSegments => Set<RoadNetworkSegment>();
@@ -407,6 +408,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
                   .WithMany(u => u.SavedSearches)
                   .HasForeignKey(s => s.UserId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PaidApiCall>(entity =>
+        {
+            entity.Property(c => c.Service).HasMaxLength(40);
+            entity.Property(c => c.Page).HasMaxLength(200);
+            entity.HasIndex(c => c.CreatedAt);
         });
 
         builder.Entity<VerifiedStore>(entity =>

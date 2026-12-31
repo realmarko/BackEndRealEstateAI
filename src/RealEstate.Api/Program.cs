@@ -139,18 +139,23 @@ builder.Services.AddScoped<IResidentialAnalysisPdfService, ResidentialAnalysisPd
 // static map image in the viability-report PDF — see GoogleMapsOptions for why it has to be a
 // different key than the frontend's.
 builder.Services.Configure<GoogleMapsOptions>(builder.Configuration.GetSection("GoogleMaps"));
+// Outermost handler of every billed client: see PaidCallLogHandler.
+builder.Services.AddTransient<PaidCallLogHandler>();
 builder.Services.AddHttpClient<IStaticMapService, StaticMapService>(client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddHttpMessageHandler<PaidCallLogHandler>()
     .AddExternalApiResilience();
 // Routes API with traffic awareness, for the viability analysis's road-congestion check — same
 // GoogleMapsOptions section (RoutesApiKey), its own HttpClient/timeout since this is a separate,
 // paid, per-request Google API.
 builder.Services.AddHttpClient<IGoogleTrafficService, GoogleTrafficService>(client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddHttpMessageHandler<PaidCallLogHandler>()
     .AddExternalApiResilience();
 // Places API (New) Text Search — competitor-search fallback for when DENUE has nothing (see
 // GoogleMapsOptions.PlacesApiKey and GooglePlacesService's own comments). Same GoogleMapsOptions
 // section, its own HttpClient/timeout since this is a separate, paid, per-request Google API.
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient<IGooglePlacesService, GooglePlacesService>(client => client.Timeout = TimeSpan.FromSeconds(5))
+    .AddHttpMessageHandler<PaidCallLogHandler>()
     .AddExternalApiResilience();
 
 // ---- Anthropic (Claude) — parses a pasted classified-ad text into structured listing fields
@@ -159,20 +164,24 @@ builder.Services.AddHttpClient<IGooglePlacesService, GooglePlacesService>(client
 // interactive "autofill" button click rather than a background best-effort fetch.
 builder.Services.Configure<AnthropicOptions>(builder.Configuration.GetSection("Anthropic"));
 builder.Services.AddHttpClient<IListingDraftParsingService, ListingDraftParsingService>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .AddHttpMessageHandler<PaidCallLogHandler>()
     .AddExternalApiResilience();
 // Same Anthropic call shape in the other direction — structured fields -> a drafted description,
 // see ListingDescriptionGenerationService. Same timeout reasoning as the parse-draft client above.
 builder.Services.AddHttpClient<IListingDescriptionGenerationService, ListingDescriptionGenerationService>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .AddHttpMessageHandler<PaidCallLogHandler>()
     .AddExternalApiResilience();
 // Natural-language map search (MapSearchParsingService) — same Anthropic call shape, but public/
 // anonymous (anyone browsing /map, not just a logged-in Owner), so see the "map-search-parse"
 // rate-limit policy below for the tighter per-IP budget that difference calls for.
 builder.Services.AddHttpClient<IMapSearchParsingService, MapSearchParsingService>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .AddHttpMessageHandler<PaidCallLogHandler>()
     .AddExternalApiResilience();
 // Resolves a Google Maps link pasted in the same ad text into real coordinates (redirect
 // follow + Geocoding API fallback) — same GoogleMapsOptions section (GeocodingApiKey), runs
 // alongside the Anthropic call above in ListingsController.ParseDraft.
 builder.Services.AddHttpClient<IGoogleMapsLinkResolverService, GoogleMapsLinkResolverService>(client => client.Timeout = TimeSpan.FromSeconds(10))
+    .AddHttpMessageHandler<PaidCallLogHandler>()
     .AddExternalApiResilience();
 
 // ---- Dev-only "Enviar a producción" admin button (ListingsController.SendToProd) — see

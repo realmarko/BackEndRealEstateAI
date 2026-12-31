@@ -61,6 +61,7 @@ public class AuthorizationContractTests
     [InlineData("VerifiedStores.Chains")]
     [InlineData("VerifiedStores.Create")]
     [InlineData("VerifiedStores.Delete")]
+    [InlineData("PaidCalls.Get")]
     [InlineData("Errors.List")]
     [InlineData("Leads.List")]
     [InlineData("EbFeatureFlags.GetAll")]

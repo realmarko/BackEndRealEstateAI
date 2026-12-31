@@ -38,4 +38,7 @@ public class GoogleMapsOptions
     // but don't need a new build). Defaults to false (fail-closed, user's own call) — if the env
     // var is missing or removed, the service stays off rather than silently resuming a billed call.
     public bool PlacesApiEnabled { get; set; } = false;
+
+    // The daily quota set in Google Cloud for each Places method; the usage page compares against it.
+    public int PlacesDailyLimit { get; set; } = 161;
 }
