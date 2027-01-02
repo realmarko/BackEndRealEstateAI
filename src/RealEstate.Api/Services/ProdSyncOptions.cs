@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace RealEstate.Api.Services;
 
 // Config for the dev-only "Enviar a producción" admin feature (ProdSyncService.SendToProdAsync,
@@ -11,4 +14,11 @@ public class ProdSyncOptions
 {
     public string? TargetApiUrl { get; set; }
     public string SharedSecret { get; set; } = "CHANGE_ME_PROD_SYNC_SHARED_SECRET";
+
+    // For the receiving endpoints. The placeholder never passes, so an environment without a real
+    // secret can't be synced into.
+    public bool Accepts(string? provided) =>
+        !string.IsNullOrWhiteSpace(SharedSecret) && !SharedSecret.StartsWith("CHANGE_ME", StringComparison.Ordinal)
+        && provided is not null
+        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(provided), Encoding.UTF8.GetBytes(SharedSecret));
 }

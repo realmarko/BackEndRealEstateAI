@@ -13,4 +13,6 @@ public class VerifiedStore
     public string Source { get; set; } = string.Empty;
     public DateOnly VerifiedOn { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    // Set on dev once production has this store, whether this send created it or it was there already.
+    public DateTime? SentToProdAt { get; set; }
 }

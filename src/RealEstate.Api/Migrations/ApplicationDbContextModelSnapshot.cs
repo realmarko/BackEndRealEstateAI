@@ -4183,6 +4183,10 @@ namespace RealEstate.Api.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("name");
 
+                    b.Property<DateTime?>("SentToProdAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_to_prod_at");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasMaxLength(200)

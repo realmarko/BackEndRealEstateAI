@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using RealEstate.Api.Data;
+using RealEstate.Api.Models.DTOs;
 using RealEstate.Api.Models.Entities;
 
 namespace RealEstate.Api.Services;
@@ -17,6 +18,7 @@ public record ProdSyncResult(bool Success, bool AlreadyExists, string? ErrorMess
 public interface IProdSyncService
 {
     Task<ProdSyncResult> SendToProdAsync(Guid listingId, CancellationToken cancellationToken = default);
+    Task<ProdSyncResult> SendStoreToProdAsync(VerifiedStore store, CancellationToken cancellationToken = default);
 }
 
 // Backs ListingsController.SendToProd ("Enviar a producción", admin-only, dev-only). Downloads
@@ -113,6 +115,37 @@ public class ProdSyncService : IProdSyncService
         catch (Exception ex)
         {
             _logger.LogError(ex, "ProdSync: request to prod failed for listing {ListingId}", listingId);
+            return new ProdSyncResult(false, false, "No se pudo contactar a producción. Intenta de nuevo.");
+        }
+    }
+
+    public async Task<ProdSyncResult> SendStoreToProdAsync(VerifiedStore store, CancellationToken cancellationToken = default)
+    {
+        var targetUrl = _options.TargetApiUrl;
+        if (string.IsNullOrWhiteSpace(targetUrl))
+        {
+            return new ProdSyncResult(false, false, "ProdSync no está configurado en este entorno (falta ProdSync:TargetApiUrl).");
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{targetUrl}/admin/verified-stores/prod-sync/import")
+        {
+            Content = JsonContent.Create(new SaveVerifiedStoreDto(store.ChainTerm, store.Name, store.Latitude, store.Longitude, store.Source, store.VerifiedOn))
+        };
+        request.Headers.Add("X-Prod-Sync-Secret", _options.SharedSecret);
+
+        try
+        {
+            using var response = await _http.SendAsync(request, cancellationToken);
+            // Production already has one of this chain at this point.
+            if (response.StatusCode == HttpStatusCode.Conflict) return new ProdSyncResult(false, true, null);
+            if (response.IsSuccessStatusCode) return new ProdSyncResult(true, false, null);
+
+            _logger.LogError("ProdSync import failed for store {StoreId}: {Status}", store.Id, response.StatusCode);
+            return new ProdSyncResult(false, false, "Producción rechazó el envío. Revisa los logs.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ProdSync: request to prod failed for store {StoreId}", store.Id);
             return new ProdSyncResult(false, false, "No se pudo contactar a producción. Intenta de nuevo.");
         }
     }

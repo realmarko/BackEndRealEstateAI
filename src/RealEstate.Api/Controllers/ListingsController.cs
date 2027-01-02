@@ -196,12 +196,7 @@ public class ListingsController : ControllerBase
     // (identical in both environments' user-secrets) stands in for auth instead. Also refuses the
     // placeholder value so an environment that never configured a real secret can't be synced
     // into by guessing/omitting the header.
-    private bool HasValidProdSyncSecret()
-    {
-        var configured = _prodSyncOptions.SharedSecret;
-        if (string.IsNullOrWhiteSpace(configured) || configured.StartsWith("CHANGE_ME", StringComparison.Ordinal)) return false;
-        return Request.Headers.TryGetValue("X-Prod-Sync-Secret", out var provided) && provided == configured;
-    }
+    private bool HasValidProdSyncSecret() => _prodSyncOptions.Accepts(Request.Headers["X-Prod-Sync-Secret"]);
 
     // GET /api/listings/prod-sync/{id}/exists — lets ProdSyncService (running on dev) check
     // before transferring any photos whether this listing was already sent.

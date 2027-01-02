@@ -17,6 +17,7 @@ public record VerifiedStoreDto(
     double Lat,
     double Lng,
     string Source,
-    DateOnly VerifiedOn);
+    DateOnly VerifiedOn,
+    DateTime? SentToProdAt = null);
 
 public record VerifiableChainDto(string Term, string Label);

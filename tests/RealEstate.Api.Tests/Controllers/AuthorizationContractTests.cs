@@ -19,7 +19,7 @@ public class AuthorizationContractTests
         "Fraccionamientos.Contact", "Fraccionamientos.IngestCandidates",
         "Geomarketing.AreaDemographics",
         "ListingComparables.Cma",
-        "Listings.RecordView", "Listings.ParseMapSearch", "Listings.ContactOwner", "Listings.ProdSyncImport",
+        "Listings.RecordView", "Listings.ParseMapSearch", "Listings.ContactOwner", "Listings.ProdSyncImport", "VerifiedStores.ProdSyncImport",
     ];
 
     private static readonly IEnumerable<(string Name, Type Controller, MethodInfo Action)> Actions =
@@ -61,6 +61,7 @@ public class AuthorizationContractTests
     [InlineData("VerifiedStores.Chains")]
     [InlineData("VerifiedStores.Create")]
     [InlineData("VerifiedStores.Delete")]
+    [InlineData("VerifiedStores.SendToProd")]
     [InlineData("PaidCalls.Get")]
     [InlineData("Errors.List")]
     [InlineData("Leads.List")]
